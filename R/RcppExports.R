@@ -139,12 +139,14 @@ linkProbCpp <- function(link, x, linkPars) {
 #' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
 #'   of every cell a fire probes (fire `i` uses element `i`).
 #' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
+#' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 11). 0 = isotropic.
+#' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 12).
 #'
 #' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 #'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
 #' @keywords internal
 #' @rdname spreadCppEngine
-spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE) {
-    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars)
+spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE, biasX = as.numeric( c(0.0)), biasY = as.numeric( c(0.0)), diagonalCorrection = FALSE) {
+    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, biasX, biasY, diagonalCorrection)
 }
 
