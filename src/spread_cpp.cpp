@@ -286,6 +286,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const double jumpLo = 1.5, jumpHi = 20.0;
   const double jumpSpan = (jumpTries > 0) ? 1.0 - std::exp(-(jumpHi - jumpLo) / jumpMeanDist) : 0.0;
   const int numRow = numCell / numCol;
+  // c % numCol of a cell in the first column: 1, or 0 when there is only one column (where every cell is
+  // in the first and the last column). Testing `colMod == 1` let fire wrap left on a one-column landscape.
+  const int leftCol = 1 % numCol;
   // rule 8: rejection. rejecting[f] while fire f is on a try that has not yet reached its minSize;
   // its cells and output positions are kept so a rejected try can be undone in O(size).
   if (minSizeTries < 0) stop("`minSizeTries` must be 0 or more.");
@@ -427,7 +430,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
 
       const int colMod = c % numCol;
       for (int d = 0; d < nDir; ++d) {
-        if (dc[d] == -1 && colMod == 1) continue;          // would wrap left
+        if (dc[d] == -1 && colMod == leftCol) continue;          // would wrap left
         if (dc[d] ==  1 && colMod == 0) continue;          // would wrap right
         const int t = c + dr[d] * numCol + dc[d];
         if (t < 1 || t > numCell) continue;                // off top/bottom
@@ -570,7 +573,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
             const int colMod = c % numCol;
             bool edge = false;
             for (int d = 0; d < nDir && !edge; ++d) {
-              if (dc[d] == -1 && colMod == 1) continue;
+              if (dc[d] == -1 && colMod == leftCol) continue;
               if (dc[d] ==  1 && colMod == 0) continue;
               const int t = c + dr[d] * numCol + dc[d];
               if (t < 1 || t > numCell) continue;

@@ -499,3 +499,19 @@ test_that("rejection respects maxSize, is reproducible, and minSize 0 carries no
   expect_null(attr(withr::with_seed(5, spreadCpp(ras, loci, spreadProb = 0.3)), "minSizeTries"))
   expect_error(spreadCpp(ras, loci, spreadProb = 0.3, minSize = 9, minSizeTries = -1L), "0 or more")
 })
+
+test_that("on a landscape one column wide, fire reaches only the cells above and below (#160)", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- terra::rast(terra::ext(0, 1, 0, 20), resolution = 1, vals = 0)
+  for (dirs in c(4L, 8L)) {
+    out <- withr::with_seed(1, spreadCpp(ras, loci = 10L, spreadProb = 1, iterations = 1L, directions = dirs))
+    expect_identical(sort(out$indices), 9:11)
+  }
+  ## with persistence and rejection too: every fire is one unbroken run of cells
+  for (s in 1:50) {
+    out <- withr::with_seed(s, spreadCpp(ras, loci = c(3L, 15L), spreadProb = 0.6, directions = 8L,
+                                         minSize = 4, minSizeTries = if (s %% 2) 2L else 0L))
+    runs <- out[, list(ok = max(indices) - min(indices) + 1L == .N), by = "id"]
+    expect_true(all(runs$ok))
+  }
+})
