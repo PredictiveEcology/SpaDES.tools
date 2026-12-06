@@ -6,6 +6,10 @@
 
 * `spreadCpp(link =)`: `linkOffset` can be a vector with one element per fire (`loci`), so each fire has its own offset on the link scale (a per-fire random effect); `linkPars` can be a matrix with one row per landscape cell and the link's parameter names as columns, so cells can have different parameters. A scalar `linkOffset` and a named-vector `linkPars` behave as before, with the same results for the same seed.
 
+* `spreadCpp()` gains directional spread from wind and slope: `windSpeed`, `windDir`, `windCoef`, `elevation` and `slopeCoef`, or a precomputed bias (`biasX`, `biasY`) from the new `spreadBias()`, which can be built once and reused across many calls. For a spread from cell `i` to neighbour `j`, the probability of `j` (after the link, if any) is shifted on the logit scale by the bias vector at `i` dotted with the direction from `i` to `j`, so wind and slope add as vectors with separate coefficients. This replaces `spread()`'s `asymmetry` and `asymmetryAngle`, which `spreadCpp()` never supported. With no bias, results and random draws are unchanged.
+
+* `spreadCpp(diagonalCorrection = TRUE)` makes 8-neighbour fires rounder: a cell caught diagonally starts spreading one generation late with probability `sqrt(2) - 1`, so its expected arrival matches its distance. The new `spreadShapeCheck()` measures how far fires reach along the diagonals relative to the axes. The default, `FALSE`, gives the same results as before.
+
 ## Performance
 
 * `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.

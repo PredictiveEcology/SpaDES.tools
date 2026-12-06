@@ -21,7 +21,15 @@ spreadCpp(
   link = NULL,
   linkPars = NULL,
   linkOffset = 0,
-  checkLinkPars = TRUE
+  checkLinkPars = TRUE,
+  windSpeed = 0,
+  windDir = 0,
+  windCoef = 0,
+  elevation = NULL,
+  slopeCoef = 0,
+  biasX = 0,
+  biasY = 0,
+  diagonalCorrection = FALSE
 )
 }
 \arguments{
@@ -138,6 +146,43 @@ cell, e.g. a year effect. Default 0. Either one number, or one per element of
 one pass over every row of a matrix. A caller that calls \code{spreadCpp()} many times with one matrix it has already
 checked can give \code{FALSE} to skip it: for a matrix of several million rows the pass costs about as much as the spread.
 Invalid parameters are then not detected.}
+
+\item{windSpeed, windDir}{Optional wind, each a single number, a numeric of
+length \code{terra::ncell(landscape)}, or a congruent \code{SpatRaster}. \code{windDir} is
+in degrees clockwise from north, the direction the wind blows \strong{from}
+(meteorological convention). Speed is in whatever units \code{windCoef} is
+estimated in. \code{NA} means no wind there.}
+
+\item{windCoef}{Logit-scale wind coefficient. Default 0 (no wind effect).}
+
+\item{elevation}{Optional DEM: a \code{SpatRaster} congruent with \code{landscape}, or a
+numeric of length \code{terra::ncell(landscape)}. Horizontal and vertical units
+must match (e.g., metres), since slope enters as \code{tan(slope)}, rise over run.
+The slope is taken from each cell's 8 neighbours, so there is no slope bias
+on the landscape's outer ring of cells, nor next to an \code{NA} elevation.}
+
+\item{slopeCoef}{Logit-scale slope coefficient. Default 0 (no slope effect).}
+
+\item{biasX, biasY}{Optional precomputed bias, e.g. from \code{\link[=spreadBias]{spreadBias()}}: a
+single number or a numeric of length \code{terra::ncell(landscape)} each (east and
+north components). Added to whatever the wind and slope arguments give. Pass
+these, and leave the wind and slope arguments at their defaults, to build the
+bias once and reuse it across many calls, e.g. in a fitting loop.}
+
+\item{diagonalCorrection}{Logical, default \code{FALSE}. With 8 \code{directions}, a
+diagonal neighbour is \code{sqrt(2)} cell widths away but is reached in one
+generation, like an orthogonal one, so fires run ahead along the diagonals
+and the lattice adds its own anisotropy (which a fitted wind or slope
+coefficient would partly absorb). With \code{TRUE}, a cell caught diagonally is
+claimed at once but, with probability \code{sqrt(2) - 1}, starts spreading one
+generation late, so its expected arrival is \code{sqrt(2)} generations. Which cells
+can burn is unchanged; the shape is rounder. (Scaling the diagonal
+probability instead does not work: no constant factor is isotropic across
+\code{spreadProb}.) It draws one extra random number per diagonal catch, so
+results differ from \code{FALSE}. See \code{\link[=spreadShapeCheck]{spreadShapeCheck()}} to measure the
+remaining anisotropy, which it roughly halves at moderate to high \code{spreadProb}.
+A fire still below its \code{minSize} without \code{minSizeTries} spreads from all its
+cells every generation, so its catches are not delayed.}
 }
 \value{
 A \code{data.table} keyed on \code{id}, with integer columns \code{id},
@@ -191,8 +236,8 @@ being silently ignored}:
 one fire.}
 \item{\code{returnDistances}, \code{circle}, \code{circleMaxRadius}}{Not supported. No
 distances are computed and spread is not constrained to a disc.}
-\item{\code{asymmetry}, \code{asymmetryAngle}}{Not supported. Spread is isotropic;
-there is no directional bias.}
+\item{\code{asymmetry}, \code{asymmetryAngle}}{Not supported. Use the wind and
+slope arguments, or \code{biasX}/\code{biasY}, instead (see "Directional bias").}
 \item{\code{neighProbs}, \code{relativeSpreadProb}}{Not supported. Every eligible
 neighbour is drawn for independently; the number of neighbours a cell
 spreads to is not itself drawn from a distribution, and probabilities are
@@ -264,6 +309,25 @@ do not: holding the fires fixed, going from 1.44M to 9M cells costs an extra
 0.035 s per call. So if the fires occupy a small part of a large landscape,
 crop first and map the indices back -- that both speeds up the call and
 restores the advantage. Cropping 1.44M to 300k cells is worth about 30\%.
+}
+
+\section{Directional bias (wind and slope)}{
+
+
+For a spread from burning cell \code{i} to neighbour \code{j}, \code{qlogis(spreadProb[j])} is
+shifted by \verb{b_i . u_ij}, the dot product of a bias vector at \code{i} with the unit
+vector from \code{i} to \code{j}:
+
+\code{b = windCoef * windSpeed * downwind + slopeCoef * tan(slope) * upslope}
+
+Each term is \code{coef * magnitude * cos(theta)}, a von Mises kernel on the logit
+scale (cf. Alexandridis et al. 2008), so wind and slope combine as vectors, as
+in the FBP effective-wind-speed approach, while keeping separate estimable
+coefficients. \code{spreadProb} of 0 or 1 is unchanged, and jumps (\code{jumpTries}) are
+not biased. With no bias the results and the random draws are exactly as
+without these arguments. The bias and \code{diagonalCorrection} need square cells.
+A fire below its \code{minSize} whose remaining neighbours all have a biased
+probability below \code{2^-32} (which practically never catches) counts as stuck.
 }
 
 \examples{

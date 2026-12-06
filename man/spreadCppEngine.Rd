@@ -25,7 +25,10 @@ spreadCppEngine(
   link = 0L,
   linkPars = as.numeric(c()),
   linkOffset = as.numeric(c(0)),
-  checkPars = TRUE
+  checkPars = TRUE,
+  biasX = as.numeric(c(0)),
+  biasY = as.numeric(c(0)),
+  diagonalCorrection = FALSE
 )
 }
 \arguments{
@@ -71,6 +74,10 @@ with persistence before the normal rule applies (see rule 6). 0 = none.}
 of every cell a fire probes (fire \code{i} uses element \code{i}).}
 
 \item{checkPars}{Logical; \code{TRUE} (default) checks \code{linkPars} (no \code{NA}; \code{lower}, \code{nu} and \code{pc} or \code{floor} in range) before the spread.}
+
+\item{biasX, biasY}{Numeric, length 1 or \code{numCell}: logit-scale directional bias vector (east, north) at each cell (rule 11). 0 = isotropic.}
+
+\item{diagonalCorrection}{Logical; distance-correct diagonal draws (rule 12).}
 }
 \value{
 Numeric, the probability of each \code{x}.
