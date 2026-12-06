@@ -515,3 +515,21 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
     expect_true(all(runs$ok))
   }
 })
+
+test_that("a fire below minSize never stops next to a cell a rejected try gave back (#161)", {
+  testInit(c("terra", "data.table", "withr"))
+  ## two fires side by side: fire 2's tries box fire 1 in, then are rejected and give the cells back
+  ras <- terra::rast(terra::ext(0, 7, 0, 2), resolution = 1)
+  sp <- c(0.12, 0.5, 0.32, 0.28, 0.18, 0.19, 0.33, 0.45, 0.3, 0.59, 0.36, 0.34, 0.51, 0.41)
+  for (s in 1:60) {
+    out <- withr::with_seed(s, spreadCpp(ras, loci = c(9L, 8L), spreadProb = sp, maxSize = 100,
+                                         minSize = 10, minSizeTries = 3L))
+    for (f in 1:2) {
+      cells <- out$indices[out$id == f]
+      if (length(cells) >= 10) next
+      nb <- terra::adjacent(ras, cells, directions = 8L)
+      nb <- unique(nb[!is.na(nb)])
+      expect_true(all(nb %in% out$indices), label = paste("seed", s, "fire", f, "has unburned neighbours"))
+    }
+  }
+})

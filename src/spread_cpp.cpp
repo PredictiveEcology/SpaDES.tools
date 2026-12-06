@@ -373,6 +373,31 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const int *dc = (nDir == 8) ? dCol : dCol4;
   const int *dr = (nDir == 8) ? dRow : dRow4;
 
+  // rule 8: a cell freed by a rejected try can be the fuel that a persisting fire next to it lacked
+  // (#161). A fire still below its target this generation has fuel after all; one that rule 6 already
+  // stopped for want of fuel resumes. stuckAt[f] is the target of a fire rule 6 stopped, 0 if none.
+  std::vector<double> stuckAt(rej ? (size_t) nFire : 0, 0.0);
+  std::vector<int> freed;
+  auto refuel = [&](int t) {
+    if (state[(size_t) t - 1] != 0) return;              // retaken by a restart
+    const int colMod = t % numCol;
+    for (int d = 0; d < nDir; ++d) {
+      if (dc[d] == -1 && colMod == leftCol) continue;
+      if (dc[d] ==  1 && colMod == 0) continue;
+      const int u = t + dr[d] * numCol + dc[d];
+      if (u < 1 || u > numCell) continue;
+      const int g = state[(size_t) u - 1] - 1;
+      if (g < 0) continue;
+      const double p = probOf(t, g);
+      if (ISNAN(p) || !(p > 0.0)) continue;
+      if (blob[(size_t) g]) fuelSeen[(size_t) g] = 1;
+      else if (stuckAt[(size_t) g] > 0.0) {
+        floorSz[(size_t) g] = stuckAt[(size_t) g]; stuckAt[(size_t) g] = 0.0;
+        actCell.push_back(u); actFire.push_back(g);
+      }
+    }
+  };
+
   std::vector<int> order;
   std::vector<int> reached;                               // fires that reached their minSize this generation
   std::vector<char> isReached(anyFloor ? (size_t) nFire : 0, 0);
@@ -473,6 +498,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         // rejected: undo this try
         const std::vector<int> &tc = tryCells[(size_t) f];
         for (size_t i = 0; i < tc.size(); ++i) state[(size_t) tc[i] - 1] = 0;
+        freed.insert(freed.end(), tc.begin(), tc.end());
         const std::vector<size_t> &tr = tryRows[(size_t) f];
         for (size_t i = 0; i < tr.size(); ++i) outId[tr[i]] = 0;
         tryCells[(size_t) f].clear(); tryRows[(size_t) f].clear();
@@ -503,6 +529,8 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         noteBurn(f, c);
         pool[(size_t) f].push_back(c);
       }
+      for (size_t i = 0; i < freed.size(); ++i) refuel(freed[i]);
+      freed.clear();
     }
 
     // rule 6: a fire below its target with nothing burnable left stops; one that
@@ -546,8 +574,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
             break;
           }
           if (!jumped) {                                 // stop where it is
+            if (rej) stuckAt[(size_t) f] = floorSz[(size_t) f];          // its cells stay in pool for refuel()
+            else std::vector<int>().swap(pool[(size_t) f]);
             floorSz[(size_t) f] = size[(size_t) f];
-            std::vector<int>().swap(pool[(size_t) f]);
             continue;
           }
           if (size[(size_t) f] >= floorSz[(size_t) f]) { reached.push_back(f); continue; }
