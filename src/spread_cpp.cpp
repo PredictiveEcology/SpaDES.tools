@@ -3,7 +3,6 @@
 #include <cmath>
 #include <limits>
 #include <vector>
-#include <algorithm>
 using namespace Rcpp;
 
 // spreadCpp(): a stochastic outward spread, done entirely in C++.
@@ -42,8 +41,9 @@ using namespace Rcpp;
 //     cell of the patch with an unburned, burnable neighbour (its perimeter);
 //     from then on rule 1 applies again: only the cells that caught last spread.
 //     A fire under minSize with no unburned neighbour whose spreadProb is > 0
-//     (and not NA) is stuck; otherwise only `iterations` bounds how long a very
-//     low spreadProb takes. minSize 0 never enters this branch, so the random
+//     (and not NA) is stuck; with a bias (rule 11), one whose biased probability
+//     is below 2^-32 does not count. Otherwise only `iterations` bounds how long
+//     a very low spreadProb takes (the loop can be interrupted). minSize 0 never enters this branch, so the random
 //     stream is exactly as without it.
 //  7. Jumping (only when stuck under minSize, and only if jumpTries > 0). Up to
 //     jumpTries attempts: a random cell of the fire, a distance from an
@@ -420,8 +420,12 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   std::vector<int> reached;                               // fires that reached their minSize this generation
   std::vector<char> isReached(anyFloor ? (size_t) nFire : 0, 0);
   double it = 0.0;
+  unsigned int sinceCheck = 0;
+  // rule 6 with a bias: a probability below 2^-32, the step of R's default generator, practically never catches
+  const double kCanCatch = 2.3283064365386963e-10;
   while ((!actCell.empty() || !lateCell.empty()) && it < iterations) {
     ++it;
+    if ((++sinceCheck & 1023u) == 0u) Rcpp::checkUserInterrupt();   // a slow fire under minSize can be stopped
     nextCell.clear();
     nextFire.clear();
     if (rej) std::fill(newCount.begin(), newCount.end(), 0);
@@ -489,11 +493,13 @@ List spreadCppEngine(int numCol, int numCell, int directions,
 
         double p = probOf(t, f);
         if (ISNAN(p)) p = 0.0;
-        if (isBlob && p > 0.0) fuelSeen[(size_t) f] = 1;   // something left to burn
         if (cellBias && p > 0.0 && p < 1.0) {              // rule 11: logit shift
           const double eta = std::log(p / (1.0 - p)) + bx * ux[d] + by * uy[d];
           p = 1.0 / (1.0 + std::exp(-eta));
-        }
+          // rule 6: something left to burn only if it can catch. A strong bias can push p below anything
+          // unif_rand() returns, and a fire under minSize with only such neighbours never caught and never stopped
+          if (isBlob && p >= kCanCatch) fuelSeen[(size_t) f] = 1;
+        } else if (isBlob && p > 0.0) fuelSeen[(size_t) f] = 1;   // something left to burn
         if (unif_rand() > p) continue;                     // did not catch
 
         state[(size_t) t - 1] = f + 1;

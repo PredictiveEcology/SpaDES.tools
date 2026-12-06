@@ -157,7 +157,9 @@ estimated in. \code{NA} means no wind there.}
 
 \item{elevation}{Optional DEM: a \code{SpatRaster} congruent with \code{landscape}, or a
 numeric of length \code{terra::ncell(landscape)}. Horizontal and vertical units
-must match (e.g., metres), since slope enters as \code{tan(slope)}, rise over run.}
+must match (e.g., metres), since slope enters as \code{tan(slope)}, rise over run.
+The slope is taken from each cell's 8 neighbours, so there is no slope bias
+on the landscape's outer ring of cells, nor next to an \code{NA} elevation.}
 
 \item{slopeCoef}{Logit-scale slope coefficient. Default 0 (no slope effect).}
 
@@ -323,7 +325,9 @@ scale (cf. Alexandridis et al. 2008), so wind and slope combine as vectors, as
 in the FBP effective-wind-speed approach, while keeping separate estimable
 coefficients. \code{spreadProb} of 0 or 1 is unchanged, and jumps (\code{jumpTries}) are
 not biased. With no bias the results and the random draws are exactly as
-without these arguments.
+without these arguments. The bias and \code{diagonalCorrection} need square cells.
+A fire below its \code{minSize} whose remaining neighbours all have a biased
+probability below \code{2^-32} (which practically never catches) counts as stuck.
 }
 
 \examples{

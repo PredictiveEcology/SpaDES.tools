@@ -215,6 +215,8 @@ utils::globalVariables(c("id"))
 #' @param elevation Optional DEM: a `SpatRaster` congruent with `landscape`, or a
 #'   numeric of length `terra::ncell(landscape)`. Horizontal and vertical units
 #'   must match (e.g., metres), since slope enters as `tan(slope)`, rise over run.
+#'   The slope is taken from each cell's 8 neighbours, so there is no slope bias
+#'   on the landscape's outer ring of cells, nor next to an `NA` elevation.
 #' @param slopeCoef Logit-scale slope coefficient. Default 0 (no slope effect).
 #' @param biasX,biasY Optional precomputed bias, e.g. from [spreadBias()]: a
 #'   single number or a numeric of length `terra::ncell(landscape)` each (east and
@@ -249,7 +251,9 @@ utils::globalVariables(c("id"))
 #' in the FBP effective-wind-speed approach, while keeping separate estimable
 #' coefficients. `spreadProb` of 0 or 1 is unchanged, and jumps (`jumpTries`) are
 #' not biased. With no bias the results and the random draws are exactly as
-#' without these arguments.
+#' without these arguments. The bias and `diagonalCorrection` need square cells.
+#' A fire below its `minSize` whose remaining neighbours all have a biased
+#' probability below `2^-32` (which practically never catches) counts as stuck.
 #'
 #' @return A `data.table` keyed on `id`, with integer columns `id`,
 #'   `initialLocus` and `indices`, and a logical `active` (always `FALSE`, since
@@ -353,6 +357,15 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
   bias <- spreadBias(landscape, windSpeed = windSpeed, windDir = windDir,
                      windCoef = windCoef, elevation = elevation, slopeCoef = slopeCoef)
   bias <- .addBias(bias, biasX, biasY, numCell)
+  if (!(isTRUE(diagonalCorrection) || isFALSE(diagonalCorrection)))
+    stop("`diagonalCorrection` must be TRUE or FALSE.")
+  ## the engine takes each neighbour's direction from its row and column offsets, so a cell's sides must be equal
+  if (isTRUE(diagonalCorrection) || any(bias$x != 0) || any(bias$y != 0)) {
+    rs <- terra::res(landscape)
+    if (abs(rs[1] - rs[2]) > 1e-6 * max(rs))
+      stop("wind, slope, biasX/biasY and diagonalCorrection need square cells; `landscape` has ",
+           rs[1], " x ", rs[2], ".")
+  }
 
   out <- spreadCppEngine(numCol = numCol, numCell = numCell,
                          directions = as.integer(directions),
@@ -467,22 +480,26 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
 
 ## add user-supplied biasX/biasY to a spreadBias() result
 .addBias <- function(bias, biasX, biasY, numCell) {
+  for (b in list(biasX, biasY))
+    if (!(is.numeric(b) || all(is.na(b))) || !(length(b) == 1L || length(b) == numCell))
+      stop("`biasX` and `biasY` must be numeric, length 1 or terra::ncell(landscape).")
   biasX <- as.numeric(biasX)
   biasY <- as.numeric(biasY)
-  for (b in list(biasX, biasY))
-    if (!(length(b) == 1L || length(b) == numCell))
-      stop("`biasX` and `biasY` must be length 1 or terra::ncell(landscape).")
   ## Inf * 0 is NaN: an infinite bias would make spread certain at right angles to it
   if (any(is.infinite(biasX)) || any(is.infinite(biasY)))
     stop("`biasX` and `biasY` must be finite (or NA, for no bias).")
+  ## NA adds nothing; it does not remove the wind and slope bias there
+  biasX[is.na(biasX)] <- 0
+  biasY[is.na(biasY)] <- 0
   x <- bias$x + biasX
   y <- bias$y + biasY
   if (length(x) != length(y)) {
     x <- rep_len(x, numCell)
     y <- rep_len(y, numCell)
   }
-  x[is.na(x)] <- 0
-  y[is.na(y)] <- 0
+  ## finite parts can still overflow (e.g. windCoef * windSpeed)
+  if (!all(is.finite(x)) || !all(is.finite(y)))
+    stop("the bias is not finite: wind, slope and biasX/biasY together overflow.")
   list(x = x, y = y)
 }
 
@@ -519,6 +536,8 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
 spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
                              nFires = 100, maxSize = 3000, halfAngle = 10,
                              directions = 8L) {
+  if (length(maxSize) != 1L || !is.finite(maxSize) || maxSize < 1)
+    stop("`maxSize` must be one finite number, 1 or more: it sets the size of the landscape.")
   side <- 2L * as.integer(ceiling(sqrt(maxSize) * 2)) + 1L
   r <- terra::rast(nrows = side, ncols = side, xmin = 0, xmax = side,
                    ymin = 0, ymax = side, vals = 0)
@@ -541,6 +560,8 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
   }
   res <- vapply(seq_len(nFires), function(i) one(), numeric(2))
   res <- res[, res["axis", ] > 0, drop = FALSE]
+  if (!ncol(res))
+    stop("no fire spread along an axis: raise `spreadProb`.")
   ratio <- function(idx) mean(res["diag", idx]) / mean(res["axis", idx])
   boots <- vapply(1:500, function(i) ratio(sample.int(ncol(res), replace = TRUE)), numeric(1))
   data.frame(axisReach = mean(res["axis", ]), diagReach = mean(res["diag", ]),

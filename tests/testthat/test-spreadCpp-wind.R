@@ -186,3 +186,36 @@ test_that("spreadCpp diagonalCorrection with minSize persistence: a delayed cell
   }, logical(1))
   expect_lt(abs(mean(burnedT) - 0.5), 0.035)
 })
+
+test_that("spreadCpp: a fire under minSize with only upwind fuel left stops, it does not run forever", {
+  ## the bias pushes the upwind probability below anything unif_rand() returns; the fire used never to
+  ## catch, never count as stuck, and never stop
+  r <- terra::rast(terra::ext(0, 50, 0, 50), resolution = 1, vals = 0)
+  locus <- as.integer(terra::cellFromRowCol(r, 25, 50))     # the east edge, wind from the west
+  set.seed(2)
+  o <- spreadCpp(r, loci = locus, spreadProb = 0.23, minSize = 100, windSpeed = 50, windDir = 270,
+                 windCoef = 0.8)
+  expect_lt(nrow(o), 100)
+  expect_true(all(terra::colFromCell(r, o$indices) == 50))  # only the edge column it could reach
+})
+
+test_that("spreadCpp bias: overflow, NA, type and square-cell checks", {
+  r <- terra::rast(terra::ext(0, 11, 0, 11), resolution = 1, vals = 0)
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, windSpeed = 1e200, windCoef = 1e200), "not finite")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, biasX = "a"), "numeric")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, diagonalCorrection = 1), "TRUE or FALSE")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, diagonalCorrection = NA), "TRUE or FALSE")
+  ## NA in biasX adds nothing, and keeps the wind there
+  b <- SpaDES.tools:::.addBias(list(x = rep(10, 4), y = rep(0, 4)), c(NA, 0, 0, 0), 0, 4L)
+  expect_equal(b$x, rep(10, 4))
+  ## the neighbours' directions assume square cells
+  r2 <- terra::rast(terra::ext(0, 11, 0, 22), resolution = c(1, 2), vals = 0)
+  expect_error(spreadCpp(r2, loci = 61L, spreadProb = 0.2, biasX = 1), "square")
+  expect_error(spreadCpp(r2, loci = 61L, spreadProb = 0.2, diagonalCorrection = TRUE), "square")
+  expect_silent(spreadCpp(r2, loci = 61L, spreadProb = 0.2))
+})
+
+test_that("spreadShapeCheck: a clear error for an infinite maxSize or fires that never spread", {
+  expect_error(spreadShapeCheck(0.3, maxSize = Inf), "maxSize")
+  expect_error(spreadShapeCheck(0, nFires = 5, maxSize = 50), "spreadProb")
+})
