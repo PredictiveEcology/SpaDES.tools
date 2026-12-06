@@ -10,6 +10,10 @@
 
 * `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.
 
+## Bug fixes
+
+* `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
+
 ## Dependency changes
 
 * SpaDES.tools now needs R >= 4.4 (was 4.3), the oldest R version its checks run on (#154).
