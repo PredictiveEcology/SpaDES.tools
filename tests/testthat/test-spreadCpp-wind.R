@@ -118,3 +118,71 @@ test_that("spreadCpp diagonalCorrection with minSizeTries: every fire is one con
   }, logical(1))
   expect_true(all(ok))
 })
+
+test_that("spreadCpp bias is read at the burning cell, per cell", {
+  ## a bias that differs between cells: at the locus only, then everywhere but the locus. A bias read at the
+  ## target cell, or one cell off, would give the second pattern for the first and the first for the second.
+  r <- terra::rast(terra::ext(0, 21, 0, 21), resolution = 1, vals = 0)
+  n <- terra::ncell(r)
+  locus <- as.integer(terra::cellFromRowCol(r, 11, 11))
+  nb <- c(N = -21L, S = 21L, E = 1L, W = -1L)
+  rate <- function(bx, directions) {
+    set.seed(21)
+    hits <- vapply(1:1500, function(i) {
+      o <- spreadCpp(r, loci = locus, spreadProb = 0.2, iterations = 1, biasX = bx, directions = directions)
+      (locus + nb) %in% o$indices
+    }, logical(4))
+    setNames(rowMeans(hits), names(nb))
+  }
+  atLocus <- replace(numeric(n), locus, 1.5)
+  for (directions in c(8L, 4L)) {
+    a <- rate(atLocus, directions)
+    expect_lt(abs(a[["E"]] - plogis(qlogis(0.2) + 1.5)), 0.05)
+    expect_lt(abs(a[["W"]] - plogis(qlogis(0.2) - 1.5)), 0.03)
+    expect_lt(max(abs(a[c("N", "S")] - 0.2)), 0.04)
+    b <- rate(1.5 - atLocus, directions)            # bias everywhere except the burning cell: none
+    expect_lt(max(abs(b - 0.2)), 0.04)
+  }
+})
+
+test_that("spreadCpp bias: infinite or non-numeric values are rejected", {
+  r <- terra::rast(terra::ext(0, 11, 0, 11), resolution = 1, vals = 0)
+  ## Inf * 0 is NaN: the neighbours at right angles to an infinite bias caught with probability 1
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, windSpeed = Inf, windCoef = 1), "finite")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, windCoef = Inf), "one finite number")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, windDir = c(-Inf, rep(0, 120)), windCoef = 1), "finite")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, biasX = Inf), "finite")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, biasY = c(rep(0, 120), -Inf)), "finite")
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, windCoef = "a", windSpeed = 1), "one finite number")
+  dem <- terra::rast(r, vals = c(Inf, seq_len(120)))
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, elevation = dem, slopeCoef = 1), "finite")
+  ## NA still means no wind or no bias there
+  expect_silent(spreadCpp(r, loci = 61L, spreadProb = 0.2, windSpeed = c(NA, rep(1, 120)), windCoef = 1))
+})
+
+test_that("spreadCpp slope: elevation must have the landscape's geometry", {
+  r <- terra::rast(terra::ext(0, 11, 0, 11), resolution = 1, vals = 0)
+  ## same number of cells, other resolution: the slope would be wrong
+  dem2 <- terra::rast(terra::ext(0, 22, 0, 22), resolution = 2, vals = seq_len(121))
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, elevation = dem2, slopeCoef = 1), "elevation")
+  dem3 <- terra::rast(terra::ext(0, 12, 0, 12), resolution = 1, vals = seq_len(144))
+  expect_error(spreadCpp(r, loci = 61L, spreadProb = 0.2, elevation = dem3, slopeCoef = 1), "elevation")
+  expect_silent(spreadCpp(r, loci = 61L, spreadProb = 0.2, slopeCoef = 1,
+                          elevation = terra::rast(r, vals = seq_len(121))))
+})
+
+test_that("spreadCpp diagonalCorrection with minSize persistence: a delayed cell spreads once", {
+  ## locus L catches its diagonal D (p = 1) and reaches minSize 2; D's only burnable neighbour is T (p = 0.5).
+  ## D must try T once. It also tried a second time when D had been delayed: P(T) was 0.5 + 0.41 * 0.25.
+  r <- terra::rast(terra::ext(0, 11, 0, 11), resolution = 1, vals = 0)
+  L <- as.integer(terra::cellFromRowCol(r, 6, 6))
+  D <- as.integer(terra::cellFromRowCol(r, 5, 7))
+  Tc <- as.integer(terra::cellFromRowCol(r, 5, 8))
+  sp <- replace(numeric(terra::ncell(r)), c(D, Tc), c(1, 0.5))
+  set.seed(31)
+  burnedT <- vapply(1:2000, function(i) {
+    Tc %in% spreadCpp(r, loci = L, spreadProb = sp, minSize = 2, minSizeTries = 0L,
+                      diagonalCorrection = TRUE)$indices
+  }, logical(1))
+  expect_lt(abs(mean(burnedT) - 0.5), 0.035)
+})

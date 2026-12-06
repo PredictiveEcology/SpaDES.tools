@@ -500,7 +500,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         size[(size_t) f] += 1.0;
         outId.push_back(f + 1);
         outCell.push_back(t);
-        if (isDiag[d] && unif_rand() < M_SQRT2 - 1.0) {   // rule 12: spreads a generation late
+        // rule 12: spreads a generation late. Not for a fire below its minSize (rule 6): it spreads from all its
+        // cells every generation, so a delayed copy would make the cell spread twice
+        if (isDiag[d] && !isBlob && unif_rand() < M_SQRT2 - 1.0) {
           lateNew.push_back(t); lateNewFire.push_back(f);
         } else {
           nextCell.push_back(t);

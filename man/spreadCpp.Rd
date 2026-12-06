@@ -178,7 +178,9 @@ can burn is unchanged; the shape is rounder. (Scaling the diagonal
 probability instead does not work: no constant factor is isotropic across
 \code{spreadProb}.) It draws one extra random number per diagonal catch, so
 results differ from \code{FALSE}. See \code{\link[=spreadShapeCheck]{spreadShapeCheck()}} to measure the
-remaining anisotropy, which it roughly halves at moderate to high \code{spreadProb}.}
+remaining anisotropy, which it roughly halves at moderate to high \code{spreadProb}.
+A fire still below its \code{minSize} without \code{minSizeTries} spreads from all its
+cells every generation, so its catches are not delayed.}
 }
 \value{
 A \code{data.table} keyed on \code{id}, with integer columns \code{id},

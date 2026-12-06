@@ -233,6 +233,8 @@ utils::globalVariables(c("id"))
 #'   `spreadProb`.) It draws one extra random number per diagonal catch, so
 #'   results differ from `FALSE`. See [spreadShapeCheck()] to measure the
 #'   remaining anisotropy, which it roughly halves at moderate to high `spreadProb`.
+#'   A fire still below its `minSize` without `minSizeTries` spreads from all its
+#'   cells every generation, so its catches are not delayed.
 #'
 #' @section Directional bias (wind and slope):
 #'
@@ -403,7 +405,7 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
                        elevation = NULL, slopeCoef = 0) {
   numCell <- as.integer(terra::ncell(landscape))
   .chkCoef <- function(x, nm)
-    if (length(x) != 1L || is.na(x)) stop("`", nm, "` must be one number.")
+    if (length(x) != 1L || !is.numeric(x) || !is.finite(x)) stop("`", nm, "` must be one finite number.")
   .chkCoef(windCoef, "windCoef")
   .chkCoef(slopeCoef, "slopeCoef")
   bx <- 0
@@ -417,6 +419,9 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
     for (w in list(windSpeed, windDir))
       if (!(length(w) == 1L || length(w) == numCell))
         stop("`windSpeed` and `windDir` must be length 1 or terra::ncell(landscape).")
+    ## Inf * 0 is NaN: an infinite bias would make spread certain at right angles to it
+    if (any(is.infinite(windSpeed)) || any(is.infinite(windDir)))
+      stop("`windSpeed` and `windDir` must be finite (or NA, for no wind).")
     ## wind blowing FROM windDir goes TO windDir + 180
     rad <- (windDir + 180) * pi / 180
     bx <- bx + windCoef * windSpeed * sin(rad)
@@ -433,6 +438,11 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
         elevation <- terra::rast(landscape, nlyrs = 1, vals = as.numeric(elevation))
       }
     }
+    ## same number of cells is not enough: another resolution gives another slope
+    if (!isTRUE(terra::compareGeom(terra::rast(landscape), elevation, stopOnError = FALSE)))
+      stop("`elevation` must have the geometry of `landscape` (extent, rows and columns).")
+    if (any(is.infinite(terra::values(elevation, mat = FALSE))))
+      stop("`elevation` must be finite (or NA).")
     ## terra aspect is the downslope direction, clockwise from north; upslope is + 180
     ta <- terra::terrain(elevation, v = c("slope", "aspect"), unit = "radians")
     sl <- terra::values(ta[["slope"]], mat = FALSE)
@@ -462,6 +472,9 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
   for (b in list(biasX, biasY))
     if (!(length(b) == 1L || length(b) == numCell))
       stop("`biasX` and `biasY` must be length 1 or terra::ncell(landscape).")
+  ## Inf * 0 is NaN: an infinite bias would make spread certain at right angles to it
+  if (any(is.infinite(biasX)) || any(is.infinite(biasY)))
+    stop("`biasX` and `biasY` must be finite (or NA, for no bias).")
   x <- bias$x + biasX
   y <- bias$y + biasY
   if (length(x) != length(y)) {
