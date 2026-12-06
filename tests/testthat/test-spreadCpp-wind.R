@@ -93,3 +93,28 @@ test_that("spreadCpp wind with a link: the bias shifts the link's probability", 
   }, numeric(1))
   expect_gt(mean(dx), 5)
 })
+
+test_that("spreadCpp diagonalCorrection with minSizeTries: every fire is one connected patch", {
+  ## a try was rejected while it still had a delayed cell due, and that cell then spread for the restarted try
+  r <- terra::rast(terra::ext(0, 101, 0, 101), resolution = 1, vals = 0)
+  locus <- as.integer(terra::cellFromRowCol(r, 51, 51))
+  connected <- function(o) {      # every cell 8-connected to the locus through the fire's own cells?
+    rc <- terra::rowColFromCell(r, o$indices)
+    key <- rc[, 1] * 1000 + rc[, 2]
+    seen <- o$indices == locus
+    front <- key[seen]
+    while (length(front)) {
+      nb <- unique(as.vector(outer(front, c(-1001, -1000, -999, -1, 1, 999, 1000, 1001), "+")))
+      new <- !seen & key %in% nb
+      seen[new] <- TRUE
+      front <- key[new]
+    }
+    all(seen)
+  }
+  set.seed(11)
+  ok <- vapply(1:300, function(i) {
+    connected(spreadCpp(r, loci = locus, spreadProb = 0.12, minSize = 15, minSizeTries = 10000L,
+                        maxSize = 60, diagonalCorrection = TRUE))
+  }, logical(1))
+  expect_true(all(ok))
+})

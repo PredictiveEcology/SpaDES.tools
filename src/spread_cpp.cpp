@@ -318,6 +318,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const bool rej = anyFloor && minSizeTries > 0;
   std::vector<char> rejecting(rej ? (size_t) nFire : 0, 0), fellBack(rej ? (size_t) nFire : 0, 0);
   std::vector<int> tries(rej ? (size_t) nFire : 0, 0), newCount(rej ? (size_t) nFire : 0, 0);
+  std::vector<char> pending(rej && diagonalCorrection ? (size_t) nFire : 0, 0);  // rule 12: fires with cells still to spread
   std::vector< std::vector<int> > tryCells(rej ? (size_t) nFire : 0);
   std::vector< std::vector<size_t> > tryRows(rej ? (size_t) nFire : 0);
   if (rej) for (int f = 0; f < nFire; ++f) rejecting[(size_t) f] = floorSz[(size_t) f] > 1.0 ? 1 : 0;
@@ -525,6 +526,13 @@ List spreadCppEngine(int numCol, int numCell, int directions,
 
     // rule 8: accept a try that reached minSize; reject one that died below it and restart it
     if (rej) {
+      // rule 12: a fire with cells to spread next generation, or delayed to the one after, is still alive,
+      // even with no catch this generation (its cells delayed last generation have just come due)
+      if (diagonalCorrection) {
+        std::fill(pending.begin(), pending.end(), 0);
+        for (size_t i = 0; i < actFire.size(); ++i) pending[(size_t) actFire[i]] = 1;
+        for (size_t i = 0; i < lateFire.size(); ++i) pending[(size_t) lateFire[i]] = 1;
+      }
       for (int f = 0; f < nFire; ++f) {
         if (!rejecting[(size_t) f]) continue;
         if (size[(size_t) f] >= floorSz[(size_t) f]) {            // accepted: carries on under rule 1
@@ -533,15 +541,8 @@ List spreadCppEngine(int numCol, int numCell, int directions,
           continue;
         }
         if (newCount[(size_t) f] > 0) continue;                    // still growing
-        if (diagonalCorrection &&                                  // rule 12: has delayed cells still to spread
-            std::find(lateFire.begin(), lateFire.end(), f) != lateFire.end()) continue;
-        // rejected: undo this try (rule 12: and drop its delayed cells)
-        if (diagonalCorrection) {
-          size_t w = 0;
-          for (size_t i = 0; i < lateCell.size(); ++i)
-            if (lateFire[i] != f) { lateCell[w] = lateCell[i]; lateFire[w] = lateFire[i]; ++w; }
-          lateCell.resize(w); lateFire.resize(w);
-        }
+        if (diagonalCorrection && pending[(size_t) f]) continue;   // rule 12: still has cells to spread
+        // rejected: undo this try; it has no cells left in actCell or lateCell
         const std::vector<int> &tc = tryCells[(size_t) f];
         for (size_t i = 0; i < tc.size(); ++i) state[(size_t) tc[i] - 1] = 0;
         const std::vector<size_t> &tr = tryRows[(size_t) f];
