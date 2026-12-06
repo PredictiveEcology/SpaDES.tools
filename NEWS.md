@@ -14,6 +14,8 @@
 
 * `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
 
+* `spreadCpp()` with `minSizeTries`: a fire still below `minSize` no longer stops next to cells that a neighbouring fire's rejected try has just given back; it carries on, or resumes if it had already stopped (#161).
+
 ## Dependency changes
 
 * SpaDES.tools now needs R >= 4.4 (was 4.3), the oldest R version its checks run on (#154).
