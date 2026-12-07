@@ -6,6 +6,8 @@
 
 * `spreadCpp(link =)`: `linkOffset` can be a vector with one element per fire (`loci`), so each fire has its own offset on the link scale (a per-fire random effect); `linkPars` can be a matrix with one row per landscape cell and the link's parameter names as columns, so cells can have different parameters. A scalar `linkOffset` and a named-vector `linkPars` behave as before, with the same results for the same seed.
 
+* With `options(spades.useSpreadCpp = TRUE)`, `spread()` and `spread2()` pass on `spreadCpp()` arguments they do not have themselves (`minSize`, `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`, `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any `spreadCpp()` gains later), given in `...`. They replace the values the conversion would set. When the call does not go to `spreadCpp()`, they are ignored with a warning once per session. `spread2()` now has `...`, which takes only these arguments. The option's default stays `FALSE`.
+
 ## Performance
 
 * `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.

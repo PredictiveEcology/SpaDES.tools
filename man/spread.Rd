@@ -187,7 +187,10 @@ to be \code{TRUE}.}
 
 \item{...}{Additional named vectors or named list of named vectors required for \code{stopRule}.
 These vectors should be as long as required e.g., length \code{loci} if there is
-one value per event.}
+one value per event. Without a \code{stopRule}, also any \code{\link[=spreadCpp]{spreadCpp()}}
+argument that this function does not have (e.g. \code{minSize}, \code{stopCells},
+\code{link}), used when the call goes to \code{spreadCpp()}; see the section
+'Using \code{spreadCpp()} instead'.}
 }
 \value{
 Either a \code{RasterLayer} indicating the spread of the process in
@@ -363,12 +366,22 @@ handed to the faster \code{\link[=spreadCpp]{spreadCpp()}}, with its arguments a
 converted, so existing code runs unchanged. Results differ from this
 function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call using an argument
 \code{spreadCpp()} does not support runs this function as usual, with a message
-once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize}; a raster
-return is supported only with \code{id = TRUE}. \code{spreadCpp()} returns a finished
-spread, every cell inactive, so a call with \code{iterations} below its default,
-which stops part-way to be resumed, runs this function. As in this function,
-an all-\code{NA} \code{maxSize} means no size limit, and \code{maxSize} is rounded down to
-whole cells.
+once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize} with
+\code{minSizeTries = 0}; a raster return is supported only with \code{id = TRUE}.
+\code{spreadCpp()} returns a finished spread, every cell inactive, so a call with
+\code{iterations} below its default, which stops part-way to be resumed, runs
+this function. As in this function, an all-\code{NA} \code{maxSize} means no size
+limit, and \code{maxSize} is rounded down to whole cells.
+
+Arguments of \code{spreadCpp()} that this function does not have (\code{minSize},
+\code{minSizeTries}, \code{jumpTries}, \code{jumpMeanDist}, \code{stopCells}, \code{stopEvent},
+\code{stopAt}, \code{link}, \code{linkPars}, \code{linkOffset}, \code{checkLinkPars}, and any added to
+\code{spreadCpp()} later) can be given in \code{...}; they are passed to \code{spreadCpp()}
+as given, replacing the values the conversion would set (so \code{minSizeTries}
+replaces the 0 above). Giving both \code{exactSizes = TRUE} and \code{minSize} is an
+error. When the call does not go to \code{spreadCpp()} (the option is not set, or
+the call uses an argument \code{spreadCpp()} does not support) they cannot take
+effect: this function runs without them, with a warning once per session.
 }
 
 \section{Differences between \code{spread} and \code{spread2}}{

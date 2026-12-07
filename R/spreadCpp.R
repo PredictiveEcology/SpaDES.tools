@@ -349,17 +349,43 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
   TRUE
 }
 
+## The spreadCpp() arguments that spread() and spread2() pass on as given, through `...`, when
+## the call goes to spreadCpp(); the others they set from their own arguments. Read from
+## spreadCpp()'s formals, so a new spreadCpp() argument passes through without a change here;
+## kept after the first call (computing it costs about 20 microseconds).
+.spreadCppPassArgs <- function()
+  .pkgEnv$spreadCppPassArgs %||% (.pkgEnv$spreadCppPassArgs <- setdiff(
+    names(formals(spreadCpp)), c("landscape", "loci", "spreadProb", "maxSize", "directions", "iterations")))
+
+## The spreadCpp() arguments in `dots`, a caller's list(...). When the call is not going to
+## spreadCpp() (`toCpp` FALSE), they cannot take effect: warn once per session.
+.spreadCppDots <- function(fn, dots, toCpp) {
+  cppArgs <- dots[names(dots) %in% .spreadCppPassArgs()]
+  if (!toCpp && length(cppArgs) && !isTRUE(.pkgEnv$spreadCppArgsWarned)) {
+    warning(fn, "() was called with ", paste0("`", names(cppArgs), "`", collapse = ", "),
+            ", which only spreadCpp() uses, but the call is not going to spreadCpp() ",
+            "(see ?", fn, ", section 'Using spreadCpp() instead'); ignored. ",
+            "This warning is shown once per session.", call. = FALSE)
+    .pkgEnv$spreadCppArgsWarned <- TRUE
+  }
+  cppArgs
+}
+
 ## TRUE unless `x` is a single NA, the "not used" default of many spread arguments
 .notNA <- function(x) !(is.atomic(x) && length(x) == 1L && is.na(x))
 
 .spreadViaCpp <- function(landscape, loci, spreadProb, maxSize, exactSizes,
-                          directions, iterations, returnIndices) {
+                          directions, iterations, returnIndices, cppArgs = list()) {
   if (anyNA(loci)) loci <- middlePixel(landscape)
   ## as spread(): an all-NA maxSize is no cap, and a fractional one is rounded down
   maxSize <- if (all(is.na(maxSize))) Inf else floor(maxSize)
-  out <- spreadCpp(landscape, loci = loci, spreadProb = spreadProb, maxSize = maxSize,
-                   minSize = if (isTRUE(exactSizes)) maxSize else 0, minSizeTries = 0L,
-                   directions = directions, iterations = iterations)
+  if (isTRUE(exactSizes) && "minSize" %in% names(cppArgs))
+    stop("spread(): give `exactSizes = TRUE` or `minSize`, not both.")
+  args <- list(landscape, loci = loci, spreadProb = spreadProb, maxSize = maxSize,
+               minSize = if (isTRUE(exactSizes)) maxSize else 0, minSizeTries = 0L,
+               directions = directions, iterations = iterations)
+  args[names(cppArgs)] <- cppArgs              # the caller's spreadCpp() arguments win
+  out <- do.call(spreadCpp, args)
   if (returnIndices == 1) return(out)
   if (returnIndices == 2) return(out$indices)
   landscape[] <- 0
@@ -368,16 +394,20 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
 }
 
 .spread2ViaCpp <- function(landscape, start, spreadProb, asRaster, maxSize, exactSize,
-                           directions, iterations, maxRetriesPerID) {
+                           directions, iterations, maxRetriesPerID, cppArgs = list()) {
+  if (!is.null(exactSize) && "minSize" %in% names(cppArgs))
+    stop("spread2(): give `exactSize` or `minSize`, not both.")
   if (!is.null(exactSize)) maxSize <- exactSize
   ## as spread2(): any NA in maxSize (or exactSize) means no cap and no exact size for
   ## every event, and sizes are rounded down to whole cells
   maxSize <- if (anyNA(maxSize)) Inf else floor(maxSize)
   minSize <- if (is.null(exactSize) || anyNA(exactSize)) 0 else maxSize
   ## spread2() jumps on every 10th of its `maxRetriesPerID` retries
-  out <- spreadCpp(landscape, loci = start, spreadProb = spreadProb, maxSize = maxSize,
-                   minSize = minSize, minSizeTries = 0L, jumpTries = maxRetriesPerID %/% 10,
-                   directions = directions, iterations = iterations)
+  args <- list(landscape, loci = start, spreadProb = spreadProb, maxSize = maxSize,
+               minSize = minSize, minSizeTries = 0L, jumpTries = maxRetriesPerID %/% 10,
+               directions = directions, iterations = iterations)
+  args[names(cppArgs)] <- cppArgs              # the caller's spreadCpp() arguments win
+  out <- do.call(spreadCpp, args)
   dt <- data.table::data.table(initialPixels = out$initialLocus, pixels = out$indices,
                                state = "inactive")
   if (!isTRUE(asRaster)) return(dt)

@@ -140,12 +140,22 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' converted, so existing code runs unchanged. Results differ from this
 #' function's for the same seed (see [spreadCpp()]). A call using an argument
 #' `spreadCpp()` does not support runs this function as usual, with a message
-#' once per session. `exactSizes = TRUE` becomes `minSize = maxSize`; a raster
-#' return is supported only with `id = TRUE`. `spreadCpp()` returns a finished
-#' spread, every cell inactive, so a call with `iterations` below its default,
-#' which stops part-way to be resumed, runs this function. As in this function,
-#' an all-`NA` `maxSize` means no size limit, and `maxSize` is rounded down to
-#' whole cells.
+#' once per session. `exactSizes = TRUE` becomes `minSize = maxSize` with
+#' `minSizeTries = 0`; a raster return is supported only with `id = TRUE`.
+#' `spreadCpp()` returns a finished spread, every cell inactive, so a call with
+#' `iterations` below its default, which stops part-way to be resumed, runs
+#' this function. As in this function, an all-`NA` `maxSize` means no size
+#' limit, and `maxSize` is rounded down to whole cells.
+#'
+#' Arguments of `spreadCpp()` that this function does not have (`minSize`,
+#' `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`,
+#' `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any added to
+#' `spreadCpp()` later) can be given in `...`; they are passed to `spreadCpp()`
+#' as given, replacing the values the conversion would set (so `minSizeTries`
+#' replaces the 0 above). Giving both `exactSizes = TRUE` and `minSize` is an
+#' error. When the call does not go to `spreadCpp()` (the option is not set, or
+#' the call uses an argument `spreadCpp()` does not support) they cannot take
+#' effect: this function runs without them, with a warning once per session.
 #'
 #' @inheritSection spreadVsSpread2 Differences between `spread` and `spread2`
 #'
@@ -296,7 +306,10 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #'
 #' @param ...       Additional named vectors or named list of named vectors required for `stopRule`.
 #'                  These vectors should be as long as required e.g., length `loci` if there is
-#'                  one value per event.
+#'                  one value per event. Without a `stopRule`, also any [spreadCpp()]
+#'                  argument that this function does not have (e.g. `minSize`, `stopCells`,
+#'                  `link`), used when the call goes to `spreadCpp()`; see the section
+#'                  'Using `spreadCpp()` instead'.
 #'
 #' @param plot.it  If `TRUE`, then plot the raster at every iteration,
 #'                 so one can watch the spread event grow.
@@ -380,6 +393,7 @@ spread <- function(
   relativeSpreadProb = FALSE,
   ...
 ) {
+  toCpp <- FALSE
   if (isTRUE(getOption("spades.useSpreadCpp"))) {
     unsupported <- c(
       persistence = !identical(persistence, 0), mask = .notNA(mask),
@@ -394,10 +408,14 @@ spread <- function(
       ## its active cells; spreadCpp() returns every cell inactive
       `iterations < 1e6` = !isTRUE(iterations >= 1e6L)
     )
-    if (.useSpreadCpp("spread", names(which(unsupported))))
-      return(.spreadViaCpp(landscape, loci, spreadProb, maxSize, exactSizes,
-                           directions, iterations, returnIndices))
+    toCpp <- .useSpreadCpp("spread", names(which(unsupported)))
   }
+  ## without a stopRule, `...` can hold spreadCpp() arguments (with one, it holds the stopRule's
+  ## variables, and the call cannot go to spreadCpp())
+  cppArgs <- if (...length() && !.notNA(stopRule)) .spreadCppDots("spread", list(...), toCpp)
+  if (toCpp)
+    return(.spreadViaCpp(landscape, loci, spreadProb, maxSize, exactSizes,
+                         directions, iterations, returnIndices, as.list(cppArgs)))
   ## `skipChecks` is what spread2() and spread3() call this, and passing that
   ## name here used to be silently inert -- it went into `...`, and every call
   ## paid the full input validation. Accept either name.
