@@ -378,6 +378,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   // stopped for want of fuel resumes. stuckAt[f] is the target of a fire rule 6 stopped, 0 if none.
   std::vector<double> stuckAt(rej ? (size_t) nFire : 0, 0.0);
   std::vector<int> freed;
+  // refuel() can only matter to a fire persisting this generation or one rule 6 stopped; with neither,
+  // rejected tries skip it (most rejections happen before any fire has fallen back)
+  int nStuck = 0; bool anyBlobGen = false;
   auto refuel = [&](int t) {
     if (state[(size_t) t - 1] != 0) return;              // retaken by a restart
     const int colMod = t % numCol;
@@ -392,7 +395,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
       if (ISNAN(p) || !(p > 0.0)) continue;
       if (blob[(size_t) g]) fuelSeen[(size_t) g] = 1;
       else if (stuckAt[(size_t) g] > 0.0) {
-        floorSz[(size_t) g] = stuckAt[(size_t) g]; stuckAt[(size_t) g] = 0.0;
+        floorSz[(size_t) g] = stuckAt[(size_t) g]; stuckAt[(size_t) g] = 0.0; --nStuck;
         actCell.push_back(u); actFire.push_back(g);
       }
     }
@@ -416,6 +419,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         fuelSeen[(size_t) f] = 0;
         if (blob[(size_t) f]) anyBlob = true;
       }
+      anyBlobGen = anyBlob;
       if (anyBlob) {
         size_t w = 0;                                   // keep the others' last catches
         for (size_t i = 0; i < actCell.size(); ++i) {
@@ -498,7 +502,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         // rejected: undo this try
         const std::vector<int> &tc = tryCells[(size_t) f];
         for (size_t i = 0; i < tc.size(); ++i) state[(size_t) tc[i] - 1] = 0;
-        freed.insert(freed.end(), tc.begin(), tc.end());
+        if (nStuck > 0 || anyBlobGen) freed.insert(freed.end(), tc.begin(), tc.end());
         const std::vector<size_t> &tr = tryRows[(size_t) f];
         for (size_t i = 0; i < tr.size(); ++i) outId[tr[i]] = 0;
         tryCells[(size_t) f].clear(); tryRows[(size_t) f].clear();
@@ -574,7 +578,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
             break;
           }
           if (!jumped) {                                 // stop where it is
-            if (rej) stuckAt[(size_t) f] = floorSz[(size_t) f];          // its cells stay in pool for refuel()
+            if (rej) { stuckAt[(size_t) f] = floorSz[(size_t) f]; ++nStuck; }   // its cells stay in pool for refuel()
             else std::vector<int>().swap(pool[(size_t) f]);
             floorSz[(size_t) f] = size[(size_t) f];
             continue;
