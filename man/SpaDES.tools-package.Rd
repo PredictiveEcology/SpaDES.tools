@@ -105,7 +105,8 @@ efficient (but slower) algorithms. Default \code{FALSE}.
 their calls to the faster \code{\link[=spreadCpp]{spreadCpp()}} where it supports the arguments
 used, passing on any \code{spreadCpp()} arguments given in their \code{...} (e.g.
 \code{minSize}, \code{stopCells}, \code{link}). Results differ for the same seed. Default
-\code{FALSE}.
+\code{FALSE}. A \code{spread()} in several calls (\code{spreadState}, or \code{iterations} below
+its default) uses \code{spreadCpp()} whatever this is set to.
 }
 }
 

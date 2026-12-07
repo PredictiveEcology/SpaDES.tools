@@ -21,7 +21,10 @@ spreadCpp(
   link = NULL,
   linkPars = NULL,
   linkOffset = 0,
-  checkLinkPars = TRUE
+  checkLinkPars = TRUE,
+  persistence = 0,
+  spreadProbLater = NULL,
+  spreadState = NULL
 )
 }
 \arguments{
@@ -138,12 +141,42 @@ cell, e.g. a year effect. Default 0. Either one number, or one per element of
 one pass over every row of a matrix. A caller that calls \code{spreadCpp()} many times with one matrix it has already
 checked can give \code{FALSE} to skip it: for a matrix of several million rows the pass costs about as much as the spread.
 Invalid parameters are then not detected.}
+
+\item{persistence}{The probability that a cell that was active in a generation
+stays active for the next, so it tries again to spread into its unburned
+neighbours (as \code{\link[=spread]{spread()}}'s \code{persistence}). One number, one per landscape cell,
+or a raster congruent with \code{landscape}. A cell stops persisting when its fire is
+full or it has no unburned, burnable neighbour left. A fire under \code{minSize}
+already keeps all its cells active, so it is not applied there. Default 0
+(none), with no extra random draws.}
+
+\item{spreadProbLater}{Like \code{spreadProb}, used from the second generation on
+(counted across resumed calls); \code{spreadProb} is then used only for the first.
+Default \code{NULL}: \code{spreadProb} throughout. With \code{link}, it is a linear predictor
+too.}
+
+\item{spreadState}{The output of an earlier \code{spreadCpp()} call that stopped
+because of \code{iterations}, to continue that spread instead of starting one from
+\code{loci} (give one or the other). The cells already burned keep their fires, the
+active cells spread next, and \code{iterations} counts the generations of this call.
+The output's attribute \code{"spreadCppState"} holds the rest of the state (the
+generation count, each fire's cap and \code{minSize} progress, the order of the
+active cells): with it, one call and the same spread in several calls burn the
+same cells for the same seed. Without it (most \code{data.table} operations drop it)
+the spread still continues, from the active cells in row order, counting the
+earlier calls as one generation, and a fire under \code{minSize} continues by
+persistence. The fires keep their \code{id}s; arguments given per fire (\code{maxSize},
+\code{minSize}, \code{stopAt}, \code{linkOffset}, and \code{stopEvent}'s fire numbers) follow the
+fires in \code{id} order. A smaller \code{maxSize} or \code{minSize} than before applies; a
+larger one does not.}
 }
 \value{
 A \code{data.table} keyed on \code{id}, with integer columns \code{id},
-\code{initialLocus} and \code{indices}, and a logical \code{active} (always \code{FALSE}, since
-the spread has finished) -- the same shape \code{\link[=spread]{spread()}} returns for
-\code{returnIndices = TRUE}. When \code{minSize} is above 1 and \code{minSizeTries} above 0,
+\code{initialLocus} and \code{indices}, and a logical \code{active}: \code{TRUE} for the cells
+that would spread in the next generation, when \code{iterations} stopped the spread
+early, otherwise always \code{FALSE} -- the same shape \code{\link[=spread]{spread()}} returns for
+\code{returnIndices = TRUE}. A spread stopped early also carries the attribute
+\code{"spreadCppState"} (see \code{spreadState}). When \code{minSize} is above 1 and \code{minSizeTries} above 0,
 it also carries an attribute \code{"minSizeTries"}: a \code{data.table} with one row per
 fire (in \code{loci} order) and columns \code{id}, \code{tries} (its rejected attempts) and
 \code{fallback} (\code{TRUE} if it ran out of tries and used persistence). The
@@ -161,7 +194,8 @@ optional per-fire maximum size, and cell indices back.
 \itemize{
 \item \strong{Growth happens in generations.} The cells that caught in one generation
 are the only ones that try to spread in the next, so fires grow outwards
-and a fire's extent is tied to how many generations it has had.
+and a fire's extent is tied to how many generations it has had (with
+\code{persistence}, a cell may also stay active).
 \item \strong{One draw per (burning cell, unburned neighbour) pair}, compared against
 \code{spreadProb} \strong{of the neighbour}, not of the cell doing the spreading. A
 cell with \code{k} burning neighbours therefore catches with probability
@@ -174,6 +208,8 @@ neither is systematically favoured.
 a whole generation and then randomly drops the excess; \code{spreadCpp()} stops
 on the boundary, which lands on \code{maxSize} exactly.
 \item \strong{\code{NA} in \code{spreadProb} means unburnable}, as in \code{\link[=spread]{spread()}}.
+\item \strong{A spread stopped by \code{iterations} can be continued} by giving its output
+back as \code{spreadState}, as with \code{\link[=spread]{spread()}}; see \code{spreadState}.
 }
 }
 
@@ -201,14 +237,8 @@ absolute rather than rescaled within a cell's neighbourhood.}
 conditions are \code{maxSize}, \code{iterations}, and having nowhere left to go.}
 \item{\code{exactSizes}}{Not supported, though \code{maxSize} is exact in the sense
 that a fire which reaches its cap stops there.}
-\item{\code{persistence}}{Not supported. A burned cell stays burned and does not
-re-burn.}
 \item{\code{mask}}{Not supported. Use \code{NA} (or 0) in \code{spreadProb} to make cells
 unburnable.}
-\item{\code{spreadState}}{Not supported. A spread cannot be continued from an
-earlier one; each call starts from \code{loci}.}
-\item{\code{spreadProbLater}}{Not supported. One \code{spreadProb} applies to every
-generation.}
 \item{\code{torus}}{Not supported. The landscape does not wrap; spread stops at
 the edges.}
 \item{\code{plot.it}, \code{id}, \code{returnIndices}}{Not supported as options. Nothing

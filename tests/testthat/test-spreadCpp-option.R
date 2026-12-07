@@ -84,7 +84,7 @@ test_that("option on: an unsupported argument falls back, with one message", {
     "asymmetry"
   )
   expect_false(is.null(attr(out, "spreadState")))
-  expect_silent(spread(ras, loci = 1830L, spreadProb = 0.2, persistence = 0.1,
+  expect_silent(spread(ras, loci = 1830L, spreadProb = 0.2, asymmetry = 2,
                        returnIndices = TRUE))
 })
 
@@ -126,33 +126,26 @@ test_that("option on: spread2 with iterations below the default runs spread2(), 
   expect_identical(big, dflt)
 })
 
-test_that("option on: spread with iterations below the default runs spread(), resumable", {
+test_that("spread with iterations below the default goes to spreadCpp(), option or not, resumable", {
   testInit(c("terra", "data.table", "withr"))
-  .pkgEnv$spreadCppFallbackMessaged <- NULL
-  withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
   ras <- mkRasOpt()
   loci <- c(100L, 1830L)
-  off <- withr::with_options(
-    list(spades.useSpreadCpp = FALSE),
-    withr::with_seed(
-      1,
-      spread(ras, loci = loci, spreadProb = 0.5, iterations = 1, returnIndices = TRUE)
-    )
-  )
-  withr::local_options(spades.useSpreadCpp = TRUE)
-  expect_message(
+  ## spread()'s default maxSize, 1e8, is carried in the state
+  ref <- withr::with_seed(1, spreadCpp(ras, loci, 0.5, iterations = 1, maxSize = 1e8))
+  for (opt in c(FALSE, TRUE)) {
+    withr::local_options(spades.useSpreadCpp = opt)
     on <- withr::with_seed(
       1,
       spread(ras, loci = loci, spreadProb = 0.5, iterations = 1, returnIndices = TRUE)
-    ),
-    "iterations"
-  )
-  expect_true(any(on$active))
-  expect_identical(on, off)
-  more <- withr::with_seed(2, spread(ras, spreadProb = 0.5, spreadState = on, returnIndices = TRUE))
-  expect_gt(nrow(more), nrow(on))
+    )
+    expect_true(any(on$active))
+    expect_identical(on, ref)
+    more <- withr::with_seed(2, spread(ras, spreadProb = 0.5, spreadState = on, returnIndices = TRUE))
+    expect_gt(nrow(more), nrow(on))
+    expect_false(any(more$active))
+  }
 
-  ## the default number of iterations still goes to spreadCpp()
+  ## the default number of iterations goes to spreadCpp() only with the option
   ref <- withr::with_seed(1, spreadCpp(ras, loci, 0.5))
   dflt <- withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.5, returnIndices = TRUE))
   expect_identical(dflt, ref)
@@ -268,7 +261,7 @@ test_that("spreadCpp() arguments that cannot take effect are ignored with a warn
   .pkgEnv$spreadCppArgsWarned <- NULL
   .pkgEnv$spreadCppFallbackMessaged <- TRUE
   withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
-  expect_warning(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, persistence = 0.1,
+  expect_warning(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, asymmetry = 2,
                                             returnIndices = TRUE, minSize = 40)), "ignored")
 
   ## with a stopRule, `...` holds the stopRule's variables, not spreadCpp() arguments

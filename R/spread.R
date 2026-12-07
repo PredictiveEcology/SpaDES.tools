@@ -142,10 +142,23 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' `spreadCpp()` does not support runs this function as usual, with a message
 #' once per session. `exactSizes = TRUE` becomes `minSize = maxSize` with
 #' `minSizeTries = 0`; a raster return is supported only with `id = TRUE`.
-#' `spreadCpp()` returns a finished spread, every cell inactive, so a call with
-#' `iterations` below its default, which stops part-way to be resumed, runs
-#' this function. As in this function, an all-`NA` `maxSize` means no size
-#' limit, and `maxSize` is rounded down to whole cells.
+#' A `mask` becomes `NA` in `spreadProb` and `spreadProbLater`. As in this
+#' function, an all-`NA` `maxSize` means no size limit, and `maxSize` is rounded
+#' down to whole cells.
+#'
+#' **A spread in several calls always uses `spreadCpp()`**, whatever the option:
+#' a call with `spreadState`, and a call with `iterations` below its default,
+#' which stops part-way so it can be continued. This function's own way of
+#' continuing a spread was wrong with `persistence`, `spreadProbLater`,
+#' `stopRule`, `circle`, `exactSizes` and a single `maxSize` for several fires;
+#' `spreadCpp()` continues it exactly, so for the same seed one call and the same
+#' spread in several calls burn the same cells. A call with `spreadState` and an
+#' argument `spreadCpp()` does not support (`stopRule`, `circle`, `allowOverlap`,
+#' `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`, `id = FALSE`
+#' with a raster return, a `maxSize` below 1) is an error: use [spread2()], which
+#' continues a spread with these. A call with `iterations` below its default and
+#' one of these arguments still runs this function, but its output cannot be
+#' continued.
 #'
 #' Arguments of `spreadCpp()` that this function does not have (`minSize`,
 #' `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`,
@@ -228,6 +241,11 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' @param spreadState   `data.table`. This should be the output of a previous call
 #'                      to `spread`, where `returnIndices` was `TRUE`.
 #'                      Default `NA`, meaning the spread is starting from `loci`.
+#'                      With a `spreadState`, `loci` is ignored, and the call
+#'                      goes to [spreadCpp()] (see section 'Using `spreadCpp()`
+#'                      instead'). Keep the output as returned: its attribute
+#'                      `"spreadCppState"` makes the continuation exact, and most
+#'                      `data.table` operations drop it.
 #'                      See Details.
 #'
 #' @param circle        Logical. If `TRUE`, then outward spread will be by
@@ -393,29 +411,35 @@ spread <- function(
   relativeSpreadProb = FALSE,
   ...
 ) {
-  toCpp <- FALSE
-  if (isTRUE(getOption("spades.useSpreadCpp"))) {
-    unsupported <- c(
-      persistence = !identical(persistence, 0), mask = .notNA(mask),
-      returnDistances = isTRUE(returnDistances), plot.it = isTRUE(plot.it),
-      spreadProbLater = .notNA(spreadProbLater), spreadState = .notNA(spreadState),
-      circle = isTRUE(circle), stopRule = .notNA(stopRule),
-      allowOverlap = isTRUE(allowOverlap), asymmetry = .notNA(asymmetry),
-      neighProbs = !is.null(neighProbs), relativeSpreadProb = isTRUE(relativeSpreadProb),
-      `id = FALSE` = returnIndices == 0 && !isTRUE(id),
-      `duplicated loci` = anyDuplicated(loci) > 0, `maxSize < 1` = any(maxSize < 1),
-      ## fewer generations than the default stop the spread part-way, to be resumed from
-      ## its active cells; spreadCpp() returns every cell inactive
-      `iterations < 1e6` = !isTRUE(iterations >= 1e6L)
-    )
-    toCpp <- .useSpreadCpp("spread", names(which(unsupported)))
-  }
+  ## A spread that is resumed (`spreadState`) or stopped part-way to be resumed (`iterations`
+  ## below the default) always goes to spreadCpp(), which resumes correctly; this function's
+  ## own resume was wrong for persistence, spreadProbLater, stopRule, circle, a single
+  ## maxSize and exactSizes. Other calls go to spreadCpp() with the option set.
+  resume <- .notNA(spreadState)
+  partWay <- !isTRUE(iterations >= 1e6L)
+  unsupported <- c(
+    returnDistances = isTRUE(returnDistances),
+    circle = isTRUE(circle), stopRule = .notNA(stopRule),
+    allowOverlap = isTRUE(allowOverlap), asymmetry = .notNA(asymmetry),
+    neighProbs = !is.null(neighProbs), relativeSpreadProb = isTRUE(relativeSpreadProb),
+    `id = FALSE` = returnIndices == 0 && !isTRUE(id),
+    `duplicated loci` = !resume && anyDuplicated(loci) > 0,
+    `maxSize < 1` = any(maxSize < 1, na.rm = TRUE)
+  )
+  unsupported <- names(which(unsupported))
+  if (resume && length(unsupported))
+    stop("spread() continues a spread (`spreadState`) with spreadCpp(), which does not support ",
+         paste0("`", unsupported, "`", collapse = ", "), ". Use spread2(), which can continue a ",
+         "spread with these (see ?spread2, `start`).", call. = FALSE)
+  toCpp <- if (resume || partWay) !length(unsupported) else .useSpreadCpp("spread", unsupported)
   ## without a stopRule, `...` can hold spreadCpp() arguments (with one, it holds the stopRule's
   ## variables, and the call cannot go to spreadCpp())
   cppArgs <- if (...length() && !.notNA(stopRule)) .spreadCppDots("spread", list(...), toCpp)
   if (toCpp)
     return(.spreadViaCpp(landscape, loci, spreadProb, maxSize, exactSizes,
-                         directions, iterations, returnIndices, as.list(cppArgs)))
+                         directions, iterations, returnIndices, as.list(cppArgs),
+                         persistence = persistence, mask = mask,
+                         spreadProbLater = spreadProbLater, spreadState = spreadState))
   ## `skipChecks` is what spread2() and spread3() call this, and passing that
   ## name here used to be silently inert -- it went into `...`, and every call
   ## paid the full input validation. Accept either name.
@@ -456,7 +480,6 @@ spread <- function(
     # .requireNamespace("ffbase")
   }
 
-  spreadStateExists <- is(spreadState, "data.table")
   spreadProbLaterExists <- TRUE
 
   if (!.isGridded(spreadProbLater)) {
@@ -468,10 +491,8 @@ spread <- function(
 
   ### should sanity check map extents
   if (any(is.na(loci))) {
-    ## start it in the centre cell, if there is no spreadState
-    if (!spreadStateExists) {
-      loci <- middlePixel(landscape)
-    }
+    ## start it in the centre cell
+    loci <- middlePixel(landscape)
   }
   if (!is.integer(loci)) {
     loci <- as.integer(loci)
@@ -496,13 +517,7 @@ spread <- function(
     }
   }
 
-  if (spreadStateExists) {
-    keepers <- spreadState$active == TRUE
-    loci <- initialActiveCells <- spreadState[keepers, indices]
-    initialLoci <- unique(spreadState$initialLocus)
-  } else {
-    initialLoci <- loci
-  }
+  initialLoci <- loci
   lenInitialLoci <- length(initialLoci)
   sequenceInitialLoci <- seq(lenInitialLoci)
 
@@ -582,18 +597,14 @@ spread <- function(
 
   #browser(expr = exists("aaaaa"))
   allowOverlapOrReturnDistances <- allowOverlap | returnDistances
-  useMatrixVersionSpreads <- allowOverlapOrReturnDistances | spreadStateExists
+  useMatrixVersionSpreads <- allowOverlapOrReturnDistances
   if (useMatrixVersionSpreads) {
-    if (spreadStateExists) {
-      spreads <- as.matrix(spreadState[, list(initialLocus, indices, id, active)])
-    } else {
-      spreads <- cbind(
-        initialLocus = initialLoci,
-        indices = initialLoci,
-        id = seq_along(loci),
-        active = 1
-      )
-    }
+    spreads <- cbind(
+      initialLocus = initialLoci,
+      indices = initialLoci,
+      id = seq_along(loci),
+      active = 1
+    )
   } else {
     if (!is.null(lowMemory)) {
       message("lowMemory argument is now deprecated; using standard spread.")
@@ -697,12 +708,10 @@ spread <- function(
 
   if (!allowOverlap && !returnDistances) {
     if (id || returnIndices > 0 || relativeSpreadProb) {
-      if (!spreadStateExists) {
-        cellsState[loci] <- seq_along(loci)
-        # set(spreadsDT, loci, "spreads", seq_along(loci))
-        ## DT spreads[loci] <- seq_along(loci)
-        ## give values to spreads vector at initialLoci
-      }
+      cellsState[loci] <- seq_along(loci)
+      # set(spreadsDT, loci, "spreads", seq_along(loci))
+      ## DT spreads[loci] <- seq_along(loci)
+      ## give values to spreads vector at initialLoci
     } else {
       cellsState[loci] <- n
     }
@@ -746,19 +755,6 @@ spread <- function(
     spreadProb[mask[] == 1L] <- 0L
   }
 
-  if (spreadStateExists) {
-    if (allowOverlapOrReturnDistances) {
-      stop(
-        "Using spreadState with either allowOverlap = TRUE",
-        " or returnDistances = TRUE is not implemented"
-      )
-    } else {
-      if (sum(colnames(spreadState) %in% c("indices", "id", "active", "initialLocus")) != 4) {
-        stop("spreadState must have at least columns: ", "indices, id, active, and initialLocus.")
-      }
-    }
-  }
-
   if (!quick) {
     if (any(loci > ncells)) stop("loci indices are not on landscape")
   }
@@ -768,13 +764,8 @@ spread <- function(
     if (!is.integer(maxSize)) {
       maxSize <- floor(maxSize)
     }
-    if (spreadStateExists) {
-      sizeAll <- spreadState[, list(len = .N), by = id]
-      size <- c(sizeAll[, len])
-    } else {
-      maxSize <- rep_len(maxSize, length(loci))
-      size <- rep_len(1L, length(loci))
-    }
+    maxSize <- rep_len(maxSize, length(loci))
+    size <- rep_len(1L, length(loci))
   } else {
     maxSize <- ncells
     size <- length(loci)
@@ -975,7 +966,7 @@ spread <- function(
     }
 
     if (!is.null(neighProbs) || relativeSpreadProb) {
-      aaa <- split(seq_along(potentials[, toColumn[spreadStateExists + 1]]), potentials[, "from"])
+      aaa <- split(seq_along(potentials[, toColumn[1]]), potentials[, "from"])
       if (length(aaa) != length(numNeighs)) {
         activeCellContinue <- loci %in% unique(potentials[, "from"])
         numNeighs <- numNeighs[activeCellContinue]
@@ -1251,7 +1242,7 @@ spread <- function(
           fromCol <- colnames(potentials) == "from"
 
           spreads <- rbind(spreads, potentials[, !fromCol])
-          if ((returnDistances || spreadStateExists) && !allowOverlap) {
+          if (returnDistances && !allowOverlap) {
             ## 2nd place where allowOverlap and returnDistances differ
             notDups <- !duplicated(spreads[, "indices"])
             nrSpreads <- NROW(spreads)
@@ -1327,17 +1318,12 @@ spread <- function(
 
     if (exactSizes) {
       if (all(get("numRetries", inherits = FALSE, envir = .pkgEnv) < 10)) {
-        if (spreadStateExists) {
-          tooSmall <- tabulate(spreads[, "id"], length(maxSize)) < maxSize
-          inactive <- tabulate(spreads[spreads[, "active"] == 1, "id"], length(maxSize)) == 0
+        if (useMatrixVersionSpreads) {
+          tooSmall <- tabulate(spreads, length(maxSize)) < maxSize
+          inactive <- tabulate(spreads[events], length(maxSize)) == 0
         } else {
-          if (useMatrixVersionSpreads) {
-            tooSmall <- tabulate(spreads, length(maxSize)) < maxSize
-            inactive <- tabulate(spreads[events], length(maxSize)) == 0
-          } else {
-            tooSmall <- tabulate(cellsState, length(maxSize)) < maxSize
-            inactive <- tabulate(cellsState[events], length(maxSize)) == 0
-          }
+          tooSmall <- tabulate(cellsState, length(maxSize)) < maxSize
+          inactive <- tabulate(cellsState[events], length(maxSize)) == 0
         }
 
         ## these are ones that are stuck ... i.e., too small, and inactive
@@ -1350,36 +1336,12 @@ spread <- function(
             get("numRetries", inherits = FALSE, envir = .pkgEnv) + needPersist
           )
 
-          if (spreadStateExists) {
-            whSmallInactive <- which(tooSmall & inactive)
-            spreadsSmallInactive <- spreads[spreads[, "id"] %in% whSmallInactive, , drop = FALSE]
-            if (needPersistJump) {
-              message("Jumping to new active location, up to 1000 m away")
-              mmm <- rings(
-                landscape,
-                loci = spreadsSmallInactive[, "indices"],
-                maxRadius = 1000,
-                minRadius = 1,
-                returnIndices = TRUE
-              )
-              wh <- mmm[, list(whKeepLoci = resample(.I, 1)), by = id]$whKeepLoci
-            } else {
-              for (whSI in whSmallInactive) {
-                wh <- which(spreads[, "id"] == whSI)
-                wh <- tail(wh, 2) ## pick last two ones from all inactive cells
-                keepLoci <- spreads[wh, "indices"]
-                events <- c(keepLoci, events)
-                spreads[wh, "active"] <- 1
-              }
-            }
-          } else {
-            # `spreads` only exists when `useMatrixVersionSpreads`; the vector
-            # branch carries the same per-cell event ids in `cellsState` (cf. the
-            # `tooSmall`/`inactive` calculation above).
-            stateVec <- if (useMatrixVersionSpreads) spreads else cellsState
-            keepLoci <- stateVec[loci] %in% which(tooSmall & inactive)
-            events <- c(loci[keepLoci], events)
-          }
+          # `spreads` only exists when `useMatrixVersionSpreads`; the vector
+          # branch carries the same per-cell event ids in `cellsState` (cf. the
+          # `tooSmall`/`inactive` calculation above).
+          stateVec <- if (useMatrixVersionSpreads) spreads else cellsState
+          keepLoci <- stateVec[loci] %in% which(tooSmall & inactive)
+          events <- c(loci[keepLoci], events)
         }
       }
     }
@@ -1427,7 +1389,7 @@ spread <- function(
   }
 
   ## Convert the data back to raster
-  if (!allowOverlap && !returnDistances && !spreadStateExists) {
+  if (!allowOverlap && !returnDistances) {
     # if (lowMemory) {
     #   wh <- as.ram(ffwhich(spreads, spreads > 0))
     #   if (returnIndices > 0) {
@@ -1443,11 +1405,7 @@ spread <- function(
     #     }
     #   }
     # } else {
-    wh <- if (spreadStateExists) {
-      c(spreadState[!keepers]$indices, spreadsIndices)
-    } else {
-      spreadsIndices
-    }
+    wh <- spreadsIndices
     if (returnIndices > 0) {
       ## wh already contains the potentials for next iteration -- these should be not duplicated
       ##   inside "completed"
@@ -1479,14 +1437,10 @@ spread <- function(
     } else {
       # browser(expr = exists("aaaaa"))
       allCells <- rbindlist(list(completed, active)) ## active first; next line will keep active
-      if (spreadStateExists) {
-        initEventID <- unique(spreadState$id)
-      } else {
-        ## base-R subset rather than `allCells[i, j]`: same values in the same order, but it skips
+      ## base-R subset rather than `allCells[i, j]`: same values in the same order, but it skips
       ## data.table's `[` dispatch, which is a large share of the time here because the logical is
       ## built over every burned cell. `%in%` hashes `initialLoci`, which is one entry per fire.
       initEventID <- allCells[["id"]][allCells[["indices"]] %in% initialLoci]
-      }
       if (!all(is.na(initialLoci))) {
         attr(initialLoci, ".match.hash") <- NULL ## something in data.table put this
         dtToJoin <- data.table(id = sort(initEventID), initialLocus = initialLoci)
