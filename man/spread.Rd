@@ -108,6 +108,11 @@ See Details.}
 \item{spreadState}{\code{data.table}. This should be the output of a previous call
 to \code{spread}, where \code{returnIndices} was \code{TRUE}.
 Default \code{NA}, meaning the spread is starting from \code{loci}.
+With a \code{spreadState}, \code{loci} is ignored, and the call
+goes to \code{\link[=spreadCpp]{spreadCpp()}} (see section 'Using \code{spreadCpp()}
+instead'). Keep the output as returned: its attribute
+\code{"spreadCppState"} makes the continuation exact, and most
+\code{data.table} operations drop it.
 See Details.}
 
 \item{circle}{Logical. If \code{TRUE}, then outward spread will be by
@@ -368,10 +373,23 @@ function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call
 \code{spreadCpp()} does not support runs this function as usual, with a message
 once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize} with
 \code{minSizeTries = 0}; a raster return is supported only with \code{id = TRUE}.
-\code{spreadCpp()} returns a finished spread, every cell inactive, so a call with
-\code{iterations} below its default, which stops part-way to be resumed, runs
-this function. As in this function, an all-\code{NA} \code{maxSize} means no size
-limit, and \code{maxSize} is rounded down to whole cells.
+A \code{mask} becomes \code{NA} in \code{spreadProb} and \code{spreadProbLater}. As in this
+function, an all-\code{NA} \code{maxSize} means no size limit, and \code{maxSize} is rounded
+down to whole cells.
+
+\strong{A spread in several calls always uses \code{spreadCpp()}}, whatever the option:
+a call with \code{spreadState}, and a call with \code{iterations} below its default,
+which stops part-way so it can be continued. This function's own way of
+continuing a spread was wrong with \code{persistence}, \code{spreadProbLater},
+\code{stopRule}, \code{circle}, \code{exactSizes} and a single \code{maxSize} for several fires;
+\code{spreadCpp()} continues it exactly, so for the same seed one call and the same
+spread in several calls burn the same cells. A call with \code{spreadState} and an
+argument \code{spreadCpp()} does not support (\code{stopRule}, \code{circle}, \code{allowOverlap},
+\code{returnDistances}, \code{asymmetry}, \code{neighProbs}, \code{relativeSpreadProb}, \code{id = FALSE}
+with a raster return, a \code{maxSize} below 1) is an error: use \code{\link[=spread2]{spread2()}}, which
+continues a spread with these. A call with \code{iterations} below its default and
+one of these arguments still runs this function, but its output cannot be
+continued.
 
 Arguments of \code{spreadCpp()} that this function does not have (\code{minSize},
 \code{minSizeTries}, \code{jumpTries}, \code{jumpMeanDist}, \code{stopCells}, \code{stopEvent},

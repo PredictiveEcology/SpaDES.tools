@@ -94,7 +94,8 @@
 #'   their calls to the faster [spreadCpp()] where it supports the arguments
 #'   used, passing on any `spreadCpp()` arguments given in their `...` (e.g.
 #'   `minSize`, `stopCells`, `link`). Results differ for the same seed. Default
-#'   `FALSE`.
+#'   `FALSE`. A `spread()` in several calls (`spreadState`, or `iterations` below
+#'   its default) uses `spreadCpp()` whatever this is set to.
 #'
 "_PACKAGE"
 
