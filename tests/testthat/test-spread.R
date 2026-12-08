@@ -1454,6 +1454,16 @@ test_that("spread with circle = TRUE does not warn when a fire is boxed in", {
   expect_identical(nrow(out), as.integer(terra::ncell(ras)))
 })
 
+test_that("on a landscape one column wide, fire reaches only the cells above and below (#160)", {
+  testInit(c("terra", "withr"))
+  ras <- terra::rast(terra::ext(0, 1, 0, 20), resolution = 1, vals = 0)
+  for (dirs in c(4L, 8L)) {
+    out <- withr::with_seed(1, spread(ras, loci = 10L, spreadProb = 1, iterations = 1L,
+                                      directions = dirs, returnIndices = TRUE))
+    expect_identical(sort(out$indices), 9:11)
+  }
+})
+
 test_that("spread continued with spreadState equals one call, for the cases its own resume got wrong", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 40, 0, 40), resolution = 1, vals = 0)
