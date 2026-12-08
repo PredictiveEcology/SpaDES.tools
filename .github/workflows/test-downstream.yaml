@@ -20,7 +20,7 @@ name: test-downstream
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Default deny at the file level: a job added later cannot silently inherit
 # the org-wide `write` default. Each job re-grants what it needs.
