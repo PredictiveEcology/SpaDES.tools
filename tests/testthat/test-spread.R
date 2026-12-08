@@ -1463,3 +1463,52 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
     expect_identical(sort(out$indices), 9:11)
   }
 })
+
+test_that("spread continued with spreadState equals one call, for the cases its own resume got wrong", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- terra::rast(terra::ext(0, 40, 0, 40), resolution = 1, vals = 0)
+  loci <- c(300L, 1100L)
+  mask <- ras
+  mask[] <- 0
+  mask[500:700] <- 1
+  cases <- list(
+    scalarMaxSize = list(spreadProb = 0.3, maxSize = 50),
+    persistence = list(spreadProb = 0.18, persistence = 0.4),
+    spreadProbLater = list(spreadProb = 0.05, spreadProbLater = 0.25),
+    exactSizes = list(spreadProb = 0.12, maxSize = c(15, 80), exactSizes = TRUE),
+    mask = list(spreadProb = 0.3, mask = mask)
+  )
+  for (nm in names(cases)) {
+    for (s in 1:4) {
+      args <- c(list(ras, loci = loci, returnIndices = TRUE), cases[[nm]])
+      one <- withr::with_seed(s, withr::with_options(list(spades.useSpreadCpp = TRUE),
+                                                     do.call(spread, args)))
+      steps <- withr::with_seed(s, {
+        x <- do.call(spread, c(args, iterations = 1))
+        while (any(x$active)) x <- do.call(spread, c(args, iterations = 1, spreadState = list(x)))
+        x
+      })
+      expect_identical(steps[order(id, indices), list(id, indices)],
+                       one[order(id, indices), list(id, indices)], info = paste(nm, s))
+    }
+  }
+  ## exactSizes reaches its sizes across calls
+  ex <- withr::with_seed(1, {
+    x <- spread(ras, loci = loci, spreadProb = 0.12, maxSize = c(15, 80), exactSizes = TRUE,
+                iterations = 2, returnIndices = TRUE)
+    spread(ras, spreadProb = 0.12, maxSize = c(15, 80), exactSizes = TRUE, spreadState = x,
+           returnIndices = TRUE)
+  })
+  expect_identical(ex[, .N, keyby = "id"]$N, c(15L, 80L))
+
+  ## what spreadCpp() cannot continue is an error, not a wrong result
+  x <- withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.3, iterations = 1, returnIndices = TRUE))
+  expect_error(spread(ras, spreadProb = 0.3, returnIndices = TRUE, spreadState = x,
+                      stopRule = function(landscape) sum(landscape) > 30), "spread2")
+  expect_error(spread(ras, spreadProb = 0.3, returnIndices = TRUE, spreadState = x, circle = TRUE),
+               "`circle`")
+  ## a stopRule spread stopped part-way still runs (it cannot be continued)
+  expect_true(nrow(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.3, iterations = 2,
+                                              returnIndices = TRUE,
+                                              stopRule = function(landscape) sum(landscape) > 30))) > 2)
+})

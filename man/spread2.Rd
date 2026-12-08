@@ -26,7 +26,8 @@ spread2(
   allowOverlap = 0,
   neighProbs = NA_real_,
   oneNeighbourOnly = FALSE,
-  skipChecks = FALSE
+  skipChecks = FALSE,
+  ...
 )
 }
 \arguments{
@@ -156,6 +157,10 @@ skipped. This should likely only be used once it is clear that the function
 arguments are well understood and function speed is of the primary importance.
 This is likely most useful in repeated iteration cases i.e., if this call
 is using the previous output from this same function.}
+
+\item{...}{Any \code{\link[=spreadCpp]{spreadCpp()}} argument that this function does not have (e.g.
+\code{minSize}, \code{stopCells}, \code{link}), used when the call goes to \code{spreadCpp()}; see
+the section 'Using \code{spreadCpp()} instead'. Any other argument is an error.}
 }
 \value{
 Either a \code{data.table} (\code{asRaster=FALSE}) or a raster of the same class as
@@ -384,6 +389,16 @@ once per session. \code{exactSize} becomes \code{minSize = maxSize} with
 which stops part-way to be resumed, runs this function. As in this
 function, an \code{NA} in \code{maxSize} or \code{exactSize} means no size limit for any
 event, and sizes are rounded down to whole cells.
+
+Arguments of \code{spreadCpp()} that this function does not have (\code{minSize},
+\code{minSizeTries}, \code{jumpTries}, \code{jumpMeanDist}, \code{stopCells}, \code{stopEvent},
+\code{stopAt}, \code{link}, \code{linkPars}, \code{linkOffset}, \code{checkLinkPars}, and any added to
+\code{spreadCpp()} later) can be given in \code{...}; they are passed to \code{spreadCpp()}
+as given, replacing the values the conversion would set (so \code{jumpTries}
+replaces \code{maxRetriesPerID \%/\% 10}). Giving both \code{exactSize} and \code{minSize} is
+an error. When the call does not go to \code{spreadCpp()} (the option is not set,
+or the call uses an argument \code{spreadCpp()} does not support) they cannot take
+effect: this function runs without them, with a warning once per session.
 }
 
 \section{Differences between \code{spread} and \code{spread2}}{

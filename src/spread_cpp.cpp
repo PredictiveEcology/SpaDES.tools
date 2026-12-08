@@ -93,8 +93,36 @@ using namespace Rcpp;
 //     With one set of linkPars they apply to every cell; with one set per cell
 //     the parameters are given column-major (all cells' first parameter, then
 //     all cells' second, ...).
+// 11. Persistence (optional; spread()'s `persistence`). After a generation, each
+//     cell that was active in it stays active for the next with probability
+//     persistence (of that cell), on top of the cells that caught. A cell stops
+//     persisting when its fire is full or it has no unburned, burnable neighbour
+//     left. Not applied to a fire under its minSize (rule 6 already keeps all of
+//     its cells active). Rule 8 counts a persisting cell as the try still
+//     growing. Without it no extra draws are made.
+// 12. spreadProbLater (optional). Generation 1 uses spreadProb; every later
+//     generation, counted across resumed calls (rule 13), uses spreadProbLater.
+//     Done in R by rule 13: spreadCpp() runs generation 1, then continues the
+//     spread with spreadProbLater as its spreadProb, so the engine has no switch.
+// 13. Resuming. A spread stopped by `iterations` returns its active cells, the
+//     generation count and each fire's state (cap, minSize target, rule 8 tries),
+//     and continues from them when given back: the cells already burned keep
+//     their fires, and the active cells spread next in the same order. With the
+//     same random numbers, one call and the same spread in several calls burn
+//     the same cells.
 //
 // NA spreadProb is treated as 0, i.e. unburnable, as spread() does.
+
+// The engine is one large function, and past a size the compiler stops inlining its small helper
+// lambdas (probOf, noteBurn) into the generation loop, which made the loop about 12% slower.
+// For the same reason the blocks only some calls need (rules 11 and 13) are lambdas kept out of line.
+#if defined(__GNUC__) || defined(__clang__)
+#define SPREAD_INLINE __attribute__((always_inline))
+#define SPREAD_OUTLINE __attribute__((noinline))
+#else
+#define SPREAD_INLINE
+#define SPREAD_OUTLINE
+#endif
 
 static inline void checkGridCpp(int numCol, int numCell, int directions) {
   if (directions != 4 && directions != 8)
@@ -193,9 +221,18 @@ NumericVector linkProbCpp(int link, NumericVector x, NumericVector linkPars) {
 //' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
 //'   of every cell a fire probes (fire `i` uses element `i`).
 //' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
+//' @param persistence Numeric, length 0 (none), 1 or `numCell`; the probability that an
+//'   active cell stays active (rule 11).
+//' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
+//'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
+//'   cell), `active` (integer; the active cells, in order), `iterations` (generations
+//'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`
+//'   and `fallback`. `loci` then holds each fire's ignition cell.
 //'
 //' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 //'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
+//'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
+//'   `actCells`, `iterations`, and per fire `cap`, `floor` and `rejecting`.
 //' @keywords internal
 //' @rdname spreadCppEngine
 // [[Rcpp::export]]
@@ -206,7 +243,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
                      IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt,
                      int link = 0, NumericVector linkPars = NumericVector::create(),
                      NumericVector linkOffset = NumericVector::create(0.0),
-                     bool checkPars = true) {
+                     bool checkPars = true,
+                     NumericVector persistence = NumericVector::create(),
+                     SEXP resume = R_NilValue) {
   checkGridCpp(numCol, numCell, directions);
 
   const int nFire = (int) loci.size();
@@ -219,6 +258,12 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const R_xlen_t np = spreadProb.size();
   if (np != 1 && np != numCell)
     stop("`spreadProb` must be length 1 or one element per cell.");
+  // rule 11
+  const R_xlen_t npers = persistence.size();
+  if (npers != 0 && npers != 1 && npers != numCell)
+    stop("`persistence` must be length 1 or one element per cell.");
+  const bool usePersist = npers > 0;
+  const double *persp = usePersist ? REAL(persistence) : nullptr;
   const R_xlen_t nm = maxSize.size();
   if (nm != 1 && nm != nFire)
     stop("`maxSize` must be length 1 or one element per starting cell.");
@@ -251,7 +296,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     sortedLoci.assign(loci.begin(), loci.end());
     std::sort(sortedLoci.begin(), sortedLoci.end());
   }
-  auto probOf = [&](int t, int f) -> double {
+  auto probOf = [&](int t, int f) SPREAD_INLINE -> double {
     const double v = oneProb ? p0 : pp[t - 1];
     if (link == 0) return v;
     if (std::binary_search(sortedLoci.begin(), sortedLoci.end(), t)) return 1.0;
@@ -262,11 +307,31 @@ List spreadCppEngine(int numCol, int numCell, int directions,
                            perCellPars ? (R_xlen_t) numCell : 1);
   };
 
+  // rule 13: the spread to continue, if any; its per-fire vectors are length nFire or 0
+  const bool resuming = !Rf_isNull(resume);
+  IntegerVector rFire, rCell, rAct;
+  NumericVector rCap, rFloor;
+  IntegerVector rTries, rRejecting, rFallback;
+  double it0 = 0.0;
+  if (resuming) {
+    List r(resume);
+    rFire = r["fire"]; rCell = r["cell"]; rAct = r["active"];
+    rCap = r["cap"]; rFloor = r["floor"];
+    rTries = r["tries"]; rRejecting = r["rejecting"]; rFallback = r["fallback"];
+    it0 = as<double>(r["iterations"]);
+    if (rFire.size() != rCell.size()) stop("`resume`: `fire` and `cell` must be the same length.");
+    if ((rCap.size() != 0 && rCap.size() != nFire) || rFloor.size() != rCap.size() ||
+        (rTries.size() != 0 && rTries.size() != nFire) || rRejecting.size() != rTries.size() ||
+        rFallback.size() != rTries.size())
+      stop("`resume`: the per-fire vectors must be one element per fire, or empty.");
+  }
+
   // per-fire cap, as a cell count; a non-finite or missing maxSize means no cap
   std::vector<double> cap((size_t) nFire);
   for (int f = 0; f < nFire; ++f) {
     const double v = (nm == 1) ? maxSize[0] : maxSize[f];
     cap[(size_t) f] = (ISNAN(v) || !R_FINITE(v)) ? R_PosInf : v;
+    if (rCap.size() && rCap[f] < cap[(size_t) f]) cap[(size_t) f] = rCap[f];   // rule 13: e.g. a fire rule 9 stopped
   }
   // rule 6: per-fire persistence target, capped at maxSize; NA means none.
   // pool[f] holds every cell of fire f while it is below its target.
@@ -276,6 +341,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     const double v = (nmin == 1) ? minSize[0] : minSize[f];
     const double m = ISNAN(v) ? 0.0 : v;
     floorSz[(size_t) f] = (m < cap[(size_t) f]) ? m : cap[(size_t) f];
+    if (rFloor.size() && rFloor[f] < floorSz[(size_t) f]) floorSz[(size_t) f] = rFloor[f];   // rule 13: e.g. a stuck fire
     if (floorSz[(size_t) f] > 1.0) anyFloor = true;
   }
   std::vector< std::vector<int> > pool(anyFloor ? (size_t) nFire : 0);
@@ -297,7 +363,14 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   std::vector<int> tries(rej ? (size_t) nFire : 0, 0), newCount(rej ? (size_t) nFire : 0, 0);
   std::vector< std::vector<int> > tryCells(rej ? (size_t) nFire : 0);
   std::vector< std::vector<size_t> > tryRows(rej ? (size_t) nFire : 0);
-  if (rej) for (int f = 0; f < nFire; ++f) rejecting[(size_t) f] = floorSz[(size_t) f] > 1.0 ? 1 : 0;
+  if (rej) for (int f = 0; f < nFire; ++f) {
+    if (!resuming) rejecting[(size_t) f] = floorSz[(size_t) f] > 1.0 ? 1 : 0;
+    else if (rTries.size()) {      // rule 13; without the state, a resumed fire under its target persists (rule 6)
+      rejecting[(size_t) f] = rRejecting[f] ? 1 : 0;
+      tries[(size_t) f] = rTries[f];
+      fellBack[(size_t) f] = rFallback[f] ? 1 : 0;
+    }
+  }
 
   // rule 9: stopStart[c-1] .. stopStart[c]-1 index stopEv, the fires (0-based) that list cell c as a stop cell
   const bool useStop = stopCells.size() > 0;
@@ -322,7 +395,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   std::vector<double> size((size_t) nFire, 0.0);
 
   // rule 9: called after fire f burns cell c (size already updated); at stopAt, freeze the fire like maxSize
-  auto noteBurn = [&](int f, int c) {
+  auto noteBurn = [&](int f, int c) SPREAD_INLINE {
     if (!useStop) return;
     for (int i = stopStart[(size_t) c - 1]; i < stopStart[(size_t) c]; ++i) {
       if (stopEv[(size_t) i] != f) continue;
@@ -344,7 +417,35 @@ List spreadCppEngine(int numCol, int numCell, int directions,
 
   // the starting cells themselves burn, subject to maxSize and to not being
   // claimed twice when two fires are given the same locus
-  for (int f = 0; f < nFire; ++f) {
+  auto loadResume = [&]() SPREAD_OUTLINE {      // rule 13: the cells already burned, in their order
+    const R_xlen_t nr = rCell.size();
+    outId.reserve((size_t) nr * 2); outCell.reserve((size_t) nr * 2);
+    for (R_xlen_t i = 0; i < nr; ++i) {
+      const int f = rFire[i] - 1, c = rCell[i];
+      if (f < 0 || f >= nFire) stop("`resume`: `fire` must be between 1 and length(loci).");
+      if (c < 1 || c > numCell) stop("`resume`: `cell` has a cell outside the landscape.");
+      if (state[(size_t) c - 1] != 0) stop("`resume`: cell %d is burned twice.", c);
+      state[(size_t) c - 1] = f + 1;
+      size[(size_t) f] += 1.0;
+      outId.push_back(f + 1);
+      outCell.push_back(c);
+      noteBurn(f, c);
+      if (rej && rejecting[(size_t) f]) {
+        tryCells[(size_t) f].push_back(c); tryRows[(size_t) f].push_back(outId.size() - 1);
+      } else if (anyFloor) pool[(size_t) f].push_back(c);
+    }
+    for (int f = 0; anyFloor && f < nFire; ++f)   // rule 6: only a fire under its target keeps its pool
+      if (!(size[(size_t) f] < floorSz[(size_t) f])) std::vector<int>().swap(pool[(size_t) f]);
+    for (R_xlen_t i = 0; i < rAct.size(); ++i) {
+      const int c = rAct[i];
+      if (c < 1 || c > numCell || state[(size_t) c - 1] == 0)
+        stop("`resume`: active cell %d is not a burned cell.", c);
+      actCell.push_back(c);
+      actFire.push_back(state[(size_t) c - 1] - 1);
+    }
+  };
+  if (resuming) loadResume();
+  for (int f = 0; !resuming && f < nFire; ++f) {
     const int c = loci[f];
     if (c < 1 || c > numCell) stop("`loci` has a cell outside the landscape.");
     if (cap[(size_t) f] < 1.0) continue;        // maxSize 0: this fire never burns
@@ -376,8 +477,36 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   std::vector<int> order;
   std::vector<int> reached;                               // fires that reached their minSize this generation
   std::vector<char> isReached(anyFloor ? (size_t) nFire : 0, 0);
-  double it = 0.0;
-  while (!actCell.empty() && it < iterations) {
+  // rule 11: an active cell stays active with its persistence, while it has something to burn
+  // (an unburned neighbour with spreadProb above 0). Checked here, after the generation, not
+  // while drawing, so a spread without persistence pays nothing for it.
+  auto persistStep = [&](size_t na) SPREAD_OUTLINE {
+    for (size_t i = 0; i < na; ++i) {
+      const int c = actCell[i], f = actFire[i];
+      if (size[(size_t) f] >= cap[(size_t) f]) continue;
+      if (anyFloor && blob[(size_t) f]) continue;      // rule 6 keeps all its cells active anyway
+      const double q = (npers == 1) ? persp[0] : persp[c - 1];
+      if (!(q > 0.0)) continue;                         // 0 or NA
+      const int colMod = c % numCol;
+      bool fuel = false;
+      for (int d = 0; d < nDir && !fuel; ++d) {
+        if (dc[d] == -1 && colMod == leftCol) continue;
+        if (dc[d] ==  1 && colMod == 0) continue;
+        const int t = c + dr[d] * numCol + dc[d];
+        if (t < 1 || t > numCell || state[(size_t) t - 1] != 0) continue;
+        const double pt = probOf(t, f);
+        fuel = !ISNAN(pt) && pt > 0.0;
+      }
+      if (!fuel) continue;
+      if (q < 1.0 && unif_rand() > q) continue;
+      nextCell.push_back(c);
+      nextFire.push_back(f);
+      if (rej && rejecting[(size_t) f]) newCount[(size_t) f] += 1;   // the try is still growing
+    }
+  };
+  double it = it0;
+  const double itEnd = it0 + iterations;
+  while (!actCell.empty() && it < itEnd) {
     ++it;
     nextCell.clear();
     nextFire.clear();
@@ -457,6 +586,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         if (isBlob && size[(size_t) f] >= floorSz[(size_t) f]) break;  // target reached
       }
     }
+    if (usePersist) persistStep(na);
     actCell.swap(nextCell);
     actFire.swap(nextFire);
 
@@ -595,22 +725,37 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     }
   }
 
+  // rule 13: a spread stopped by `iterations` still has active cells; flag them by negating their state
+  const bool anyAct = !actCell.empty();
+  for (size_t i = 0; i < actCell.size(); ++i)
+    if (state[(size_t) actCell[i] - 1] > 0) state[(size_t) actCell[i] - 1] = -state[(size_t) actCell[i] - 1];
+
   R_xlen_t n = 0;
   for (size_t i = 0; i < outId.size(); ++i) if (outId[i] != 0) ++n;   // rule 8: rejected tries are dropped
   IntegerVector id(n), initialLocus(n), indices(n);
+  LogicalVector active(anyAct ? n : 0);            // empty for a finished spread: nothing is active
   R_xlen_t w = 0;
   for (size_t i = 0; i < outId.size(); ++i) {
     if (outId[i] == 0) continue;
     id[w] = outId[i];
     initialLocus[w] = loci[outId[i] - 1];
     indices[w] = outCell[i];
+    if (anyAct) active[w] = state[(size_t) outCell[i] - 1] < 0;
     ++w;
   }
-  IntegerVector triesOut(rej ? nFire : 0), fallbackOut(rej ? nFire : 0);
-  for (int f = 0; rej && f < nFire; ++f) { triesOut[f] = tries[(size_t) f]; fallbackOut[f] = fellBack[(size_t) f]; }
+  IntegerVector triesOut(rej ? nFire : 0), fallbackOut(rej ? nFire : 0), rejectingOut(rej ? nFire : 0);
+  for (int f = 0; rej && f < nFire; ++f) {
+    triesOut[f] = tries[(size_t) f]; fallbackOut[f] = fellBack[(size_t) f]; rejectingOut[f] = rejecting[(size_t) f];
+  }
   return List::create(Named("id") = id,
                       Named("initialLocus") = initialLocus,
                       Named("indices") = indices,
+                      Named("active") = active,
                       Named("tries") = triesOut,
-                      Named("fallback") = fallbackOut);
+                      Named("fallback") = fallbackOut,
+                      Named("rejecting") = rejectingOut,
+                      Named("actCells") = IntegerVector(actCell.begin(), actCell.end()),
+                      Named("iterations") = it,
+                      Named("cap") = NumericVector(cap.begin(), cap.end()),
+                      Named("floor") = NumericVector(floorSz.begin(), floorSz.end()));
 }
