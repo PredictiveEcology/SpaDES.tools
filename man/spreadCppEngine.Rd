@@ -26,6 +26,8 @@ spreadCppEngine(
   linkPars = as.numeric(c()),
   linkOffset = as.numeric(c(0)),
   checkPars = TRUE,
+  persistence = as.numeric(c()),
+  resume = NULL,
   biasX = as.numeric(c(0)),
   biasY = as.numeric(c(0)),
   diagonalCorrection = FALSE
@@ -75,15 +77,27 @@ of every cell a fire probes (fire \code{i} uses element \code{i}).}
 
 \item{checkPars}{Logical; \code{TRUE} (default) checks \code{linkPars} (no \code{NA}; \code{lower}, \code{nu} and \code{pc} or \code{floor} in range) before the spread.}
 
-\item{biasX, biasY}{Numeric, length 1 or \code{numCell}: logit-scale directional bias vector (east, north) at each cell (rule 11). 0 = isotropic.}
+\item{persistence}{Numeric, length 0 (none), 1 or \code{numCell}; the probability that an
+active cell stays active (rule 11).}
 
-\item{diagonalCorrection}{Logical; distance-correct diagonal draws (rule 12).}
+\item{resume}{\code{NULL} for a new spread; otherwise the spread to continue (rule 13):
+\code{fire} and \code{cell} (integer, one per burned cell: its fire, 1-based into \code{loci}, and
+cell), \code{active} (integer; the active cells, in order), \code{iterations} (generations
+already run), and, per fire or of length 0, \code{cap}, \code{floor}, \code{tries}, \code{rejecting}
+and \code{fallback}; optionally \code{late} (integer; cells caught diagonally that start
+spreading a generation late, rule 15, in order). \code{loci} then holds each fire's ignition cell.}
+
+\item{biasX, biasY}{Numeric, length 1 or \code{numCell}: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.}
+
+\item{diagonalCorrection}{Logical; distance-correct diagonal draws (rule 15).}
 }
 \value{
 Numeric, the probability of each \code{x}.
 
 A list of three integer vectors: \code{id}, \code{initialLocus}, \code{indices}; and, per
 fire, \code{tries} (rejected attempts, rule 8) and \code{fallback} (1 if it fell back to rules 6-7).
+Also \code{active} (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
+\code{actCells}, \code{iterations}, per fire \code{cap}, \code{floor} and \code{rejecting}, and \code{late} (rule 15).
 }
 \description{
 Internal engine for \code{\link[=spreadCpp]{spreadCpp()}}. See the comments in \code{src/spread_cpp.cpp}

@@ -108,6 +108,11 @@ See Details.}
 \item{spreadState}{\code{data.table}. This should be the output of a previous call
 to \code{spread}, where \code{returnIndices} was \code{TRUE}.
 Default \code{NA}, meaning the spread is starting from \code{loci}.
+With a \code{spreadState}, \code{loci} is ignored, and the call
+goes to \code{\link[=spreadCpp]{spreadCpp()}} (see section 'Using \code{spreadCpp()}
+instead'). Keep the output as returned: its attribute
+\code{"spreadCppState"} makes the continuation exact, and most
+\code{data.table} operations drop it.
 See Details.}
 
 \item{circle}{Logical. If \code{TRUE}, then outward spread will be by
@@ -187,7 +192,10 @@ to be \code{TRUE}.}
 
 \item{...}{Additional named vectors or named list of named vectors required for \code{stopRule}.
 These vectors should be as long as required e.g., length \code{loci} if there is
-one value per event.}
+one value per event. Without a \code{stopRule}, also any \code{\link[=spreadCpp]{spreadCpp()}}
+argument that this function does not have (e.g. \code{minSize}, \code{stopCells},
+\code{link}), used when the call goes to \code{spreadCpp()}; see the section
+'Using \code{spreadCpp()} instead'.}
 }
 \value{
 Either a \code{RasterLayer} indicating the spread of the process in
@@ -363,12 +371,35 @@ handed to the faster \code{\link[=spreadCpp]{spreadCpp()}}, with its arguments a
 converted, so existing code runs unchanged. Results differ from this
 function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call using an argument
 \code{spreadCpp()} does not support runs this function as usual, with a message
-once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize}; a raster
-return is supported only with \code{id = TRUE}. \code{spreadCpp()} returns a finished
-spread, every cell inactive, so a call with \code{iterations} below its default,
-which stops part-way to be resumed, runs this function. As in this function,
-an all-\code{NA} \code{maxSize} means no size limit, and \code{maxSize} is rounded down to
-whole cells.
+once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize} with
+\code{minSizeTries = 0}; a raster return is supported only with \code{id = TRUE}.
+A \code{mask} becomes \code{NA} in \code{spreadProb} and \code{spreadProbLater}. As in this
+function, an all-\code{NA} \code{maxSize} means no size limit, and \code{maxSize} is rounded
+down to whole cells.
+
+\strong{A spread in several calls always uses \code{spreadCpp()}}, whatever the option:
+a call with \code{spreadState}, and a call with \code{iterations} below its default,
+which stops part-way so it can be continued. This function's own way of
+continuing a spread was wrong with \code{persistence}, \code{spreadProbLater},
+\code{stopRule}, \code{circle}, \code{exactSizes} and a single \code{maxSize} for several fires;
+\code{spreadCpp()} continues it exactly, so for the same seed one call and the same
+spread in several calls burn the same cells. A call with \code{spreadState} and an
+argument \code{spreadCpp()} does not support (\code{stopRule}, \code{circle}, \code{allowOverlap},
+\code{returnDistances}, \code{asymmetry}, \code{neighProbs}, \code{relativeSpreadProb}, \code{id = FALSE}
+with a raster return, a \code{maxSize} below 1) is an error: use \code{\link[=spread2]{spread2()}}, which
+continues a spread with these. A call with \code{iterations} below its default and
+one of these arguments still runs this function, but its output cannot be
+continued.
+
+Arguments of \code{spreadCpp()} that this function does not have (\code{minSize},
+\code{minSizeTries}, \code{jumpTries}, \code{jumpMeanDist}, \code{stopCells}, \code{stopEvent},
+\code{stopAt}, \code{link}, \code{linkPars}, \code{linkOffset}, \code{checkLinkPars}, and any added to
+\code{spreadCpp()} later) can be given in \code{...}; they are passed to \code{spreadCpp()}
+as given, replacing the values the conversion would set (so \code{minSizeTries}
+replaces the 0 above). Giving both \code{exactSizes = TRUE} and \code{minSize} is an
+error. When the call does not go to \code{spreadCpp()} (the option is not set, or
+the call uses an argument \code{spreadCpp()} does not support) they cannot take
+effect: this function runs without them, with a warning once per session.
 }
 
 \section{Differences between \code{spread} and \code{spread2}}{

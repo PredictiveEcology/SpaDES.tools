@@ -968,3 +968,13 @@ test_that("spread2 retries up to maxRetriesPerID, reproducibly", {
   ## the jump draws from the random number stream, so one seed, one answer
   expect_identical(as.data.frame(out), as.data.frame(runIt(7, 12)))
 })
+
+test_that("on a landscape one column wide, fire reaches only the cells above and below (#160)", {
+  testInit(c("terra", "withr"))
+  ras <- terra::rast(terra::ext(0, 1, 0, 20), resolution = 1, vals = 0)
+  for (dirs in c(4L, 8L)) {
+    out <- withr::with_seed(1, spread2(ras, start = 10L, spreadProb = 1, iterations = 1L,
+                                       directions = dirs, asRaster = FALSE))
+    expect_identical(sort(out$pixels), 9:11)
+  }
+})

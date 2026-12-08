@@ -1,10 +1,18 @@
 # SpaDES.tools (development version)
 
+## Behaviour changes
+
+* `spread()` now continues a spread with `spreadCpp()`, whatever `spades.useSpreadCpp` is set to: a call with `spreadState`, and a call with `iterations` below its default (1e6), which stops part-way so it can be continued. Its own way of continuing was wrong: with `persistence` or `spreadProbLater` resumed fires stayed far smaller than in one call, a `stopRule` was ignored or errored, `circle`, `stopRuleBehavior = "excludePixel"` and a single `maxSize` for several fires errored, and `exactSizes` missed its sizes. With `spreadCpp()`, for the same seed, one call and the same spread in several calls burn the same cells. Results of these calls change; calls that run to the end in one call are unchanged. A call with `spreadState` and an argument `spreadCpp()` does not support (`stopRule`, `circle`, `allowOverlap`, `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`) is an error that points to `spread2()`, which continues a spread with these.
+
 ## New features
+
+* `spreadCpp()` gains `spreadState`, `persistence` and `spreadProbLater`. A spread stopped by `iterations` returns its active cells (`active = TRUE`) and, in the attribute `"spreadCppState"`, the rest of its state; given back as `spreadState`, it continues exactly. `persistence` keeps an active cell active with that probability while it has something left to burn, and `spreadProbLater` replaces `spreadProb` from the second generation on, counted across continued calls. With their defaults, results and random draws are unchanged.
 
 * `spreadCpp()` gains `link`, `linkPars` and `linkOffset`. With `link = "powerLaw"`, `"powerLawSmooth"` (the power law with a lower asymptote) or `"richards"` (a generalized logistic with a lower asymptote), `spreadProb` is a linear predictor, and a cell's probability is computed only when a fire reaches it, instead of a full probability vector being built for every call. For the same seed it burns exactly the cells of the full-vector call. Existing calls and their results are unchanged.
 
 * `spreadCpp(link =)`: `linkOffset` can be a vector with one element per fire (`loci`), so each fire has its own offset on the link scale (a per-fire random effect); `linkPars` can be a matrix with one row per landscape cell and the link's parameter names as columns, so cells can have different parameters. A scalar `linkOffset` and a named-vector `linkPars` behave as before, with the same results for the same seed.
+
+* With `options(spades.useSpreadCpp = TRUE)`, `spread()` and `spread2()` pass on `spreadCpp()` arguments they do not have themselves (`minSize`, `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`, `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any `spreadCpp()` gains later), given in `...`. They replace the values the conversion would set. When the call does not go to `spreadCpp()`, they are ignored with a warning once per session. `spread2()` now has `...`, which takes only these arguments. The option's default stays `FALSE`.
 
 * `spreadCpp()` gains directional spread from wind and slope: `windSpeed`, `windDir`, `windCoef`, `elevation` and `slopeCoef`, or a precomputed bias (`biasX`, `biasY`) from the new `spreadBias()`, which can be built once and reused across many calls. For a spread from cell `i` to neighbour `j`, the probability of `j` (after the link, if any) is shifted on the logit scale by the bias vector at `i` dotted with the direction from `i` to `j`, so wind and slope add as vectors with separate coefficients. This replaces `spread()`'s `asymmetry` and `asymmetryAngle`, which `spreadCpp()` never supported. With no bias, results and random draws are unchanged.
 
@@ -13,6 +21,10 @@
 ## Performance
 
 * `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.
+
+## Bug fixes
+
+* `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
 
 ## Dependency changes
 

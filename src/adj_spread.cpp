@@ -58,6 +58,7 @@ static inline void checkGrid(int numCol, int numCell, int directions) {
 List adjPairsWithId(IntegerVector cells, IntegerVector id,
                     int numCol, int numCell, int directions) {
   checkGrid(numCol, numCell, directions);
+  const int leftCol = 1 % numCol;  // c % numCol in the first column; 0 when there is only one column
 
   const R_xlen_t n = cells.size();
   // `id` is indexed in lockstep with `cells`; a shorter `id` read past its end
@@ -82,7 +83,7 @@ List adjPairsWithId(IntegerVector cells, IntegerVector id,
     for (R_xlen_t i = 0; i < n; ++i) {
       const int c = cells[i];
       const int colMod = c % numCol;
-      if (colOffset == -1 && colMod == 1) continue;
+      if (colOffset == -1 && colMod == leftCol) continue;
       if (colOffset ==  1 && colMod == 0) continue;
       const int t = c + rowOffset * numCol + colOffset;
       if (t < 1 || t > numCell) continue;
@@ -138,6 +139,7 @@ List adjPairsWithId(IntegerVector cells, IntegerVector id,
 IntegerMatrix adjPairsMatrix(IntegerVector cells, int numCol, int numCell, int directions,
                              Rcpp::Nullable<IntegerVector> state = R_NilValue) {
   checkGrid(numCol, numCell, directions);
+  const int leftCol = 1 % numCol;  // c % numCol in the first column; 0 when there is only one column
 
   IntegerVector st;
   const bool useState = state.isNotNull();
@@ -169,7 +171,7 @@ IntegerMatrix adjPairsMatrix(IntegerVector cells, int numCol, int numCell, int d
     for (R_xlen_t i = 0; i < n; ++i) {
       const int c = cells[i];
       const int colMod = c % numCol;
-      if (colOffset == -1 && colMod == 1) continue;     // would wrap left
+      if (colOffset == -1 && colMod == leftCol) continue;     // would wrap left
       if (colOffset ==  1 && colMod == 0) continue;     // would wrap right
       const int t = c + rowOffset * numCol + colOffset;
       if (t < 1 || t > numCell) continue;               // off top/bottom

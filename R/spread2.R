@@ -190,6 +190,10 @@ utils::globalVariables(c(
 #'              This is likely most useful in repeated iteration cases i.e., if this call
 #'              is using the previous output from this same function.
 #'
+#' @param ... Any [spreadCpp()] argument that this function does not have (e.g.
+#'   `minSize`, `stopCells`, `link`), used when the call goes to `spreadCpp()`; see
+#'   the section 'Using `spreadCpp()` instead'. Any other argument is an error.
+#'
 #' @param neighProbs An optional numeric vector, whose sum is 1.
 #'                   It indicates the probabilities that an individual spread iteration
 #'                   will spread to `1, 2, ..., length(neighProbs)` neighbours, respectively.
@@ -363,6 +367,16 @@ utils::globalVariables(c(
 #' function, an `NA` in `maxSize` or `exactSize` means no size limit for any
 #' event, and sizes are rounded down to whole cells.
 #'
+#' Arguments of `spreadCpp()` that this function does not have (`minSize`,
+#' `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`,
+#' `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any added to
+#' `spreadCpp()` later) can be given in `...`; they are passed to `spreadCpp()`
+#' as given, replacing the values the conversion would set (so `jumpTries`
+#' replaces `maxRetriesPerID %/% 10`). Giving both `exactSize` and `minSize` is
+#' an error. When the call does not go to `spreadCpp()` (the option is not set,
+#' or the call uses an argument `spreadCpp()` does not support) they cannot take
+#' effect: this function runs without them, with a warning once per session.
+#'
 #' @inheritSection spreadVsSpread2 Differences between `spread` and `spread2`
 #'
 #' @seealso [spread()] for a different implementation of the same algorithm.
@@ -378,7 +392,21 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
                     spreadProbRel = NA_real_, plot.it = FALSE, circle = FALSE,
                     asymmetry = NA_real_, asymmetryAngle = NA_real_,
                     allowOverlap = 0, neighProbs = NA_real_, oneNeighbourOnly = FALSE,
-                    skipChecks = FALSE) {
+                    skipChecks = FALSE, ...) {
+  cppArgs <- list()
+  if (...length()) {
+    ## only spreadCpp() arguments may come through `...`; anything else is an error, as it
+    ## was before spread2() had `...`
+    nms <- ...names()
+    if (is.null(nms)) nms <- character(...length())
+    bad <- nms[!nms %in% .spreadCppPassArgs()]
+    if (length(bad))
+      stop("unused argument(s) in spread2(): ", paste0("`", bad, "`", collapse = ", "),
+           ". Through `...` it takes only spreadCpp() arguments: ",
+           paste(.spreadCppPassArgs(), collapse = ", "), ".", call. = FALSE)
+    cppArgs <- list(...)
+  }
+  toCpp <- FALSE
   if (isTRUE(getOption("spades.useSpreadCpp"))) {
     unsupported <- c(
       `non-numeric start` = !is.numeric(start), persistProb = .notNA(persistProb),
@@ -392,12 +420,14 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       ## its "activeSource" cells; spreadCpp() returns every cell "inactive"
       `iterations < 1e6` = !isTRUE(iterations >= 1e6L)
     )
-    if (.useSpreadCpp("spread2", names(which(unsupported))))
-      return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
-                            if (missing(maxSize)) Inf else maxSize,
-                            if (missing(exactSize)) NULL else exactSize,
-                            directions, iterations, maxRetriesPerID))
+    toCpp <- .useSpreadCpp("spread2", names(which(unsupported)))
   }
+  if (length(cppArgs)) .spreadCppDots("spread2", cppArgs, toCpp)
+  if (toCpp)
+    return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
+                          if (missing(maxSize)) Inf else maxSize,
+                          if (missing(exactSize)) NULL else exactSize,
+                          directions, iterations, maxRetriesPerID, cppArgs))
 
   #### assertions ###############
   checkmate::assertMultiClass(landscape, c("Raster", "SpatRaster"))

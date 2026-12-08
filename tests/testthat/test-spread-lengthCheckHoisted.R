@@ -29,7 +29,8 @@ test_that("the rejection does not depend on reaching an iteration that needed it
   expect_error(
     spread(landscape = r, loci = 100L, spreadProb = rep(0.2, 5), iterations = 1,
            returnIndices = TRUE),
-    "spreadProb must be length 1 or length"
+    ## a call with `iterations` below the default goes to spreadCpp(), which words it so
+    "`spreadProb` must be length 1 or terra::ncell"
   )
 })
 

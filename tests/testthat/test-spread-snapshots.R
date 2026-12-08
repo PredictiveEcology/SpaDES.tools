@@ -55,7 +55,6 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
     list(name = "maxSize_vector_id",   args = list(loci = starts, spreadProb = 0.30,
                                                    maxSize = c(15L, 20L, 25L, 30L, 35L),
                                                    id = TRUE, returnIndices = 1L)),
-    list(name = "iterations_finite",   args = list(loci = starts, spreadProb = 0.30, iterations = 5L, returnIndices = 1L)),
     list(name = "neighProbs",          args = list(loci = starts, spreadProb = 0.30, neighProbs = c(0.7, 0.3), returnIndices = 1L)),
     list(name = "spreadProb_raster",   args = list(loci = starts, spreadProb = spsRas, returnIndices = 1L)),
     list(name = "allowOverlap",        args = list(loci = starts, spreadProb = 0.225, allowOverlap = TRUE, returnIndices = 1L)),
@@ -75,6 +74,15 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
       cmpToBaseline(out, readRDS(f),
                     info = sprintf("scenario=%s seed=%d", sc$name, sd))
     }
+  }
+
+  ## A finite `iterations` stops part-way to be continued, so it goes to spreadCpp()
+  ## (see ?spread); its snapshot, spread__iterations_finite__seed*.rds, pinned the R path.
+  for (sd in c(1L, 17L, 1234L)) {
+    out <- withr::with_seed(sd, spread(ras, loci = starts, spreadProb = 0.30, iterations = 5L,
+                                       returnIndices = 1L))
+    ref <- withr::with_seed(sd, spreadCpp(ras, starts, 0.30, iterations = 5L, maxSize = 1e8))
+    expect_identical(out, ref, info = sprintf("iterations_finite seed=%d", sd))
   }
 })
 
