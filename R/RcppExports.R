@@ -139,12 +139,22 @@ linkProbCpp <- function(link, x, linkPars) {
 #' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
 #'   of every cell a fire probes (fire `i` uses element `i`).
 #' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
+#' @param persistence Numeric, length 0 (none), 1 or `numCell`; the probability that an
+#'   active cell stays active (rule 11).
+#' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
+#'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
+#'   cell), `active` (integer; the active cells, in order), `iterations` (generations
+#'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`,
+#'   `fallback` and `stuck` (optional). `loci` then holds each fire's ignition cell.
 #'
 #' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 #'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
+#'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
+#'   `actCells`, `iterations`, and per fire `cap`, `floor`, `rejecting` and `stuck` (the
+#'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none).
 #' @keywords internal
 #' @rdname spreadCppEngine
-spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE) {
-    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars)
+spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE, persistence = as.numeric( c()), resume = NULL) {
+    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume)
 }
 

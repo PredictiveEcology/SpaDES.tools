@@ -84,7 +84,7 @@ test_that("option on: an unsupported argument falls back, with one message", {
     "asymmetry"
   )
   expect_false(is.null(attr(out, "spreadState")))
-  expect_silent(spread(ras, loci = 1830L, spreadProb = 0.2, persistence = 0.1,
+  expect_silent(spread(ras, loci = 1830L, spreadProb = 0.2, asymmetry = 2,
                        returnIndices = TRUE))
 })
 
@@ -126,33 +126,26 @@ test_that("option on: spread2 with iterations below the default runs spread2(), 
   expect_identical(big, dflt)
 })
 
-test_that("option on: spread with iterations below the default runs spread(), resumable", {
+test_that("spread with iterations below the default goes to spreadCpp(), option or not, resumable", {
   testInit(c("terra", "data.table", "withr"))
-  .pkgEnv$spreadCppFallbackMessaged <- NULL
-  withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
   ras <- mkRasOpt()
   loci <- c(100L, 1830L)
-  off <- withr::with_options(
-    list(spades.useSpreadCpp = FALSE),
-    withr::with_seed(
-      1,
-      spread(ras, loci = loci, spreadProb = 0.5, iterations = 1, returnIndices = TRUE)
-    )
-  )
-  withr::local_options(spades.useSpreadCpp = TRUE)
-  expect_message(
+  ## spread()'s default maxSize, 1e8, is carried in the state
+  ref <- withr::with_seed(1, spreadCpp(ras, loci, 0.5, iterations = 1, maxSize = 1e8))
+  for (opt in c(FALSE, TRUE)) {
+    withr::local_options(spades.useSpreadCpp = opt)
     on <- withr::with_seed(
       1,
       spread(ras, loci = loci, spreadProb = 0.5, iterations = 1, returnIndices = TRUE)
-    ),
-    "iterations"
-  )
-  expect_true(any(on$active))
-  expect_identical(on, off)
-  more <- withr::with_seed(2, spread(ras, spreadProb = 0.5, spreadState = on, returnIndices = TRUE))
-  expect_gt(nrow(more), nrow(on))
+    )
+    expect_true(any(on$active))
+    expect_identical(on, ref)
+    more <- withr::with_seed(2, spread(ras, spreadProb = 0.5, spreadState = on, returnIndices = TRUE))
+    expect_gt(nrow(more), nrow(on))
+    expect_false(any(more$active))
+  }
 
-  ## the default number of iterations still goes to spreadCpp()
+  ## the default number of iterations goes to spreadCpp() only with the option
   ref <- withr::with_seed(1, spreadCpp(ras, loci, 0.5))
   dflt <- withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.5, returnIndices = TRUE))
   expect_identical(dflt, ref)
@@ -199,4 +192,88 @@ test_that("option on: a fractional size is rounded down, as without the option",
   }
   expect_identical(sizes(maxSize = 30.5), c(30L, 30L))
   expect_identical(sizes(maxSize = 30.5, exactSizes = TRUE), c(30L, 30L))
+})
+
+test_that("option on: spreadCpp() arguments given to spread() and spread2() reach spreadCpp()", {
+  testInit(c("terra", "data.table", "withr"))
+  withr::local_options(spades.useSpreadCpp = TRUE)
+  ras <- mkRasOpt()
+  loci <- c(100L, 1830L, 3050L)
+  cpp <- list(minSize = 40, minSizeTries = 5L, jumpTries = 3L, jumpMeanDist = 4,
+              stopCells = c(1900L, 1901L), stopEvent = c(2L, 2L), stopAt = c(1L, 1L, 1L))
+  ref <- withr::with_seed(1, do.call(spreadCpp, c(list(ras, loci, 0.2, maxSize = 200), cpp)))
+
+  out <- withr::with_seed(1, do.call(spread, c(list(ras, loci = loci, spreadProb = 0.2,
+                                                    maxSize = 200, returnIndices = TRUE), cpp)))
+  expect_identical(out, ref)
+  out2 <- withr::with_seed(1, do.call(spread2, c(list(ras, start = loci, spreadProb = 0.2,
+                                                      maxSize = 200, asRaster = FALSE), cpp)))
+  expect_identical(out2$pixels, ref$indices)
+  expect_identical(out2$initialPixels, ref$initialLocus)
+
+  ## a link: spreadProb is the linear predictor
+  lp <- c(pc = 0.3, lower = 0.01, nu = 1, B = 2)
+  refL <- withr::with_seed(2, spreadCpp(ras, loci, 0.5, link = "richards", linkPars = lp))
+  outL <- withr::with_seed(2, spread(ras, loci = loci, spreadProb = 0.5, returnIndices = TRUE,
+                                     link = "richards", linkPars = lp))
+  expect_identical(outL, refL)
+
+  ## the caller's value replaces the one the conversion sets
+  j <- withr::with_seed(3, spread2(ras, start = loci, spreadProb = 0.2, exactSize = 30,
+                                   maxRetriesPerID = 50, jumpTries = 0L, asRaster = FALSE))
+  refJ <- withr::with_seed(3, spreadCpp(ras, loci, 0.2, maxSize = 30, minSize = 30,
+                                        minSizeTries = 0L, jumpTries = 0L))
+  expect_identical(j$pixels, refJ$indices)
+
+  expect_error(spread(ras, loci = loci, spreadProb = 0.2, maxSize = 50, exactSizes = TRUE,
+                      minSize = 10, returnIndices = TRUE), "not both")
+  expect_error(spread2(ras, start = loci, spreadProb = 0.2, exactSize = 50, minSize = 10,
+                       asRaster = FALSE), "not both")
+})
+
+test_that("spreadCpp() arguments that cannot take effect are ignored with a warning, once", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- mkRasOpt()
+  loci <- c(100L, 1830L)
+  .pkgEnv$spreadCppArgsWarned <- NULL
+  withr::defer(.pkgEnv$spreadCppArgsWarned <- NULL)
+
+  ## option off
+  withr::local_options(spades.useSpreadCpp = FALSE)
+  plain <- withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, returnIndices = TRUE))
+  expect_warning(
+    out <- withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, returnIndices = TRUE,
+                                      minSize = 40)),
+    "`minSize`.*ignored")
+  expect_identical(out, plain)
+  expect_no_warning(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, minSize = 40)))
+
+  .pkgEnv$spreadCppArgsWarned <- NULL
+  plain2 <- withr::with_seed(1, spread2(ras, start = loci, spreadProb = 0.2, asRaster = FALSE))
+  expect_warning(
+    out2 <- withr::with_seed(1, spread2(ras, start = loci, spreadProb = 0.2, asRaster = FALSE,
+                                        stopCells = 5L, stopEvent = 1L, stopAt = c(1L, 1L))),
+    "`stopCells`, `stopEvent`, `stopAt`.*ignored")
+  expect_identical(out2, plain2)
+
+  ## option on, but the call uses an argument spreadCpp() does not support
+  withr::local_options(spades.useSpreadCpp = TRUE)
+  .pkgEnv$spreadCppArgsWarned <- NULL
+  .pkgEnv$spreadCppFallbackMessaged <- TRUE
+  withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
+  expect_warning(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, asymmetry = 2,
+                                            returnIndices = TRUE, minSize = 40)), "ignored")
+
+  ## with a stopRule, `...` holds the stopRule's variables, not spreadCpp() arguments
+  .pkgEnv$spreadCppArgsWarned <- NULL
+  expect_no_warning(withr::with_seed(1, spread(
+    ras, loci = loci, spreadProb = 0.2, returnIndices = TRUE, minSize = c(5, 5),
+    stopRule = function(landscape, minSize, id) length(landscape) > minSize[id])))
+})
+
+test_that("spread2(): `...` takes only spreadCpp() arguments", {
+  testInit(c("terra", "data.table"))
+  ras <- mkRasOpt()
+  expect_error(spread2(ras, start = 100L, spreadProb = 0.2, minSze = 4), "minSze")
+  expect_error(spread2(ras, start = 100L, spreadProb = 0.2, loci = 4L), "loci")
 })

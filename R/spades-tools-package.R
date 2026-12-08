@@ -92,7 +92,10 @@
 #'   efficient (but slower) algorithms. Default `FALSE`.
 #' - `spades.useSpreadCpp`: If `TRUE`, [spread()] and [spread2()] hand
 #'   their calls to the faster [spreadCpp()] where it supports the arguments
-#'   used. Results differ for the same seed. Default `FALSE`.
+#'   used, passing on any `spreadCpp()` arguments given in their `...` (e.g.
+#'   `minSize`, `stopCells`, `link`). Results differ for the same seed. Default
+#'   `FALSE`. A `spread()` in several calls (`spreadState`, or `iterations` below
+#'   its default) uses `spreadCpp()` whatever this is set to.
 #'
 "_PACKAGE"
 

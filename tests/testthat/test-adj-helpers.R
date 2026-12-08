@@ -217,21 +217,19 @@ test_that("adjPairsWithId handles empty cells gracefully", {
 ## R <= 4.5 while the generator state is unchanged. It is the state
 ## that this test is about.
 
-test_that("spread() consumes RNG identically to baseline (one iteration)", {
-  ## testInit() chdir's into a tempdir, so capture the path first.
-  snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
+test_that("spread() with one iteration consumes the RNG exactly as spreadCpp()", {
+  ## A call with `iterations` below the default stops part-way to be continued, so it
+  ## goes to spreadCpp() (see ?spread); the pre-Rcpp baseline in
+  ## _spread_snapshots/rng_state__spread.rds pinned the R path it no longer takes.
   testInit(c("terra", "withr"))
-
-
-  rngFile <- file.path(snapDir, "rng_state__spread.rds")
-  ## fail rather than skip -- see the note in test-spread-snapshots.R
-  expect_true(file.exists(rngFile))
-
   ras <- terra::rast(terra::ext(0, 10, 0, 10), resolution = 1, vals = 1)
+  set.seed(7L)
+  invisible(spreadCpp(ras, loci = 55L, spreadProb = 0.30, iterations = 1L, maxSize = 1e8))
+  ref <- .Random.seed
   set.seed(7L)
   invisible(spread(ras, loci = 55L, spreadProb = 0.30,
                    iterations = 1L, returnIndices = 1L))
-  expect_identical(.Random.seed[-1], readRDS(rngFile)[-1])
+  expect_identical(.Random.seed, ref)
 })
 
 test_that("spread2() consumes RNG identically to baseline (one iteration)", {

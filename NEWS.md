@@ -1,10 +1,18 @@
 # SpaDES.tools (development version)
 
+## Behaviour changes
+
+* `spread()` now continues a spread with `spreadCpp()`, whatever `spades.useSpreadCpp` is set to: a call with `spreadState`, and a call with `iterations` below its default (1e6), which stops part-way so it can be continued. Its own way of continuing was wrong: with `persistence` or `spreadProbLater` resumed fires stayed far smaller than in one call, a `stopRule` was ignored or errored, `circle`, `stopRuleBehavior = "excludePixel"` and a single `maxSize` for several fires errored, and `exactSizes` missed its sizes. With `spreadCpp()`, for the same seed, one call and the same spread in several calls burn the same cells. Results of these calls change; calls that run to the end in one call are unchanged. A call with `spreadState` and an argument `spreadCpp()` does not support (`stopRule`, `circle`, `allowOverlap`, `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`) is an error that points to `spread2()`, which continues a spread with these.
+
 ## New features
+
+* `spreadCpp()` gains `spreadState`, `persistence` and `spreadProbLater`. A spread stopped by `iterations` returns its active cells (`active = TRUE`) and, in the attribute `"spreadCppState"`, the rest of its state; given back as `spreadState`, it continues exactly. `persistence` keeps an active cell active with that probability while it has something left to burn, and `spreadProbLater` replaces `spreadProb` from the second generation on, counted across continued calls. With their defaults, results and random draws are unchanged.
 
 * `spreadCpp()` gains `link`, `linkPars` and `linkOffset`. With `link = "powerLaw"`, `"powerLawSmooth"` (the power law with a lower asymptote) or `"richards"` (a generalized logistic with a lower asymptote), `spreadProb` is a linear predictor, and a cell's probability is computed only when a fire reaches it, instead of a full probability vector being built for every call. For the same seed it burns exactly the cells of the full-vector call. Existing calls and their results are unchanged.
 
 * `spreadCpp(link =)`: `linkOffset` can be a vector with one element per fire (`loci`), so each fire has its own offset on the link scale (a per-fire random effect); `linkPars` can be a matrix with one row per landscape cell and the link's parameter names as columns, so cells can have different parameters. A scalar `linkOffset` and a named-vector `linkPars` behave as before, with the same results for the same seed.
+
+* With `options(spades.useSpreadCpp = TRUE)`, `spread()` and `spread2()` pass on `spreadCpp()` arguments they do not have themselves (`minSize`, `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`, `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any `spreadCpp()` gains later), given in `...`. They replace the values the conversion would set. When the call does not go to `spreadCpp()`, they are ignored with a warning once per session. `spread2()` now has `...`, which takes only these arguments. The option's default stays `FALSE`.
 
 ## Performance
 
@@ -14,7 +22,7 @@
 
 * `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
 
-* `spreadCpp()` with `minSizeTries`: a fire still below `minSize` no longer stops next to cells that a neighbouring fire's rejected try has just given back; it carries on, or resumes if it had already stopped (#161). Seeded results change for some runs with several fires and a fire that falls back (about 6% of such runs in random tests); other runs are unchanged.
+* `spreadCpp()` with `minSizeTries`: a fire still below `minSize` no longer stops next to cells that a neighbouring fire's rejected try has just given back; it carries on, or resumes if it had already stopped, also when the spread is continued with `spreadState` (#161). Seeded results change for some runs with several fires and a fire that falls back (about 6% of such runs in random tests); other runs are unchanged.
 
 ## Dependency changes
 

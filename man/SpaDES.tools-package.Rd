@@ -103,7 +103,10 @@ You must know how to use SELES for these to be useful:
 efficient (but slower) algorithms. Default \code{FALSE}.
 \item \code{spades.useSpreadCpp}: If \code{TRUE}, \code{\link[=spread]{spread()}} and \code{\link[=spread2]{spread2()}} hand
 their calls to the faster \code{\link[=spreadCpp]{spreadCpp()}} where it supports the arguments
-used. Results differ for the same seed. Default \code{FALSE}.
+used, passing on any \code{spreadCpp()} arguments given in their \code{...} (e.g.
+\code{minSize}, \code{stopCells}, \code{link}). Results differ for the same seed. Default
+\code{FALSE}. A \code{spread()} in several calls (\code{spreadState}, or \code{iterations} below
+its default) uses \code{spreadCpp()} whatever this is set to.
 }
 }
 

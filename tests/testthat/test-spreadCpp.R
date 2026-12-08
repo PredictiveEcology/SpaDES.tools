@@ -171,8 +171,7 @@ test_that("spread()'s unsupported arguments are rejected, not silently ignored",
     circleMaxRadius = 10, asymmetry = 2, asymmetryAngle = 90,
     neighProbs = c(0.7, 0.3), relativeSpreadProb = TRUE,
     stopRule = function(...) TRUE, stopRuleBehavior = "excludePixel",
-    exactSizes = TRUE, persistence = 0.5, mask = NULL,
-    spreadState = NULL, spreadProbLater = 0.1, torus = TRUE,
+    exactSizes = TRUE, mask = NULL, torus = TRUE,
     plot.it = TRUE, id = TRUE, returnIndices = 2L
   )
   for (nm in names(unsupported)) {
@@ -514,6 +513,12 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
     runs <- out[, list(ok = max(indices) - min(indices) + 1L == .N), by = "id"]
     expect_true(all(runs$ok))
   }
+  ## the persistence check of fuel does not wrap left either: cell 8 is two rows above cell 10, not its neighbour
+  sp <- rep(0, 20)
+  sp[8] <- 1
+  out <- withr::with_seed(1, spreadCpp(ras, loci = 10L, spreadProb = sp, persistence = 1, iterations = 1L,
+                                       directions = 8L))
+  expect_false(any(out$active))
 })
 
 test_that("a fire below minSize never stops next to a cell a rejected try gave back (#161)", {
@@ -532,4 +537,104 @@ test_that("a fire below minSize never stops next to a cell a rejected try gave b
       expect_true(all(nb %in% out$indices), label = paste("seed", s, "fire", f, "has unburned neighbours"))
     }
   }
+})
+
+## spreadCpp(spreadState =) continues a spread stopped by `iterations` (rule 13): one call
+## and the same spread one generation per call burn the same cells, for every rule
+.spreadCppStepwise <- function(args) {
+  x <- do.call(spreadCpp, c(args, iterations = 1))
+  args$loci <- NULL
+  while (any(x$active)) x <- do.call(spreadCpp, c(args, iterations = 1, spreadState = list(x)))
+  x
+}
+
+test_that("spreadCpp: a spread continued one generation per call equals one call", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- mkRas(40L)
+  spv <- withr::with_seed(9, runif(terra::ncell(ras), 0, 0.5))
+  loci <- c(300L, 1100L, 820L)
+  cases <- list(
+    plain = list(spreadProb = 0.25),
+    perCell = list(spreadProb = spv),
+    persistence = list(spreadProb = 0.18, persistence = 0.4),
+    later = list(spreadProb = 0.05, spreadProbLater = 0.25),
+    maxSize = list(spreadProb = 0.3, maxSize = c(15, 80, 40)),
+    minSize = list(spreadProb = 0.12, maxSize = c(15, 80, 40), minSize = c(15, 80, 40), minSizeTries = 0L),
+    jumps = list(spreadProb = spv, maxSize = 60, minSize = 60, minSizeTries = 0L, jumpTries = 5L),
+    rejection = list(spreadProb = 0.2, minSize = 20, minSizeTries = 5L),
+    stopCells = list(spreadProb = 0.3, stopCells = c(340L, 1140L, 860L), stopEvent = 1:3, stopAt = 1L),
+    link = list(spreadProb = spv * 4 - 1, link = "powerLaw",
+                linkPars = c(pc = 0.4, gamma = 1, floor = 0.15, shape = 1)),
+    together = list(spreadProb = 0.15, persistence = 0.3, spreadProbLater = 0.22,
+                    maxSize = c(50, 200, 90), minSize = 10, minSizeTries = 3L)
+  )
+  for (nm in names(cases)) {
+    for (s in 1:4) {
+      args <- c(list(ras, loci = loci), cases[[nm]])
+      one <- withr::with_seed(s, do.call(spreadCpp, args))
+      steps <- withr::with_seed(s, .spreadCppStepwise(args))
+      expect_identical(steps[order(id, indices), list(id, indices)],
+                       one[order(id, indices), list(id, indices)], info = paste(nm, s))
+      expect_false(any(steps$active), info = paste(nm, s))
+    }
+  }
+})
+
+test_that("spreadCpp: a fire that rule 6 stopped still resumes after a rejected try, across calls (#161)", {
+  testInit(c("terra", "data.table", "withr"))
+  ## the setup of the #161 test: fire 2's rejected tries give back cells next to a fire that already stopped
+  ras <- terra::rast(terra::ext(0, 7, 0, 2), resolution = 1)
+  sp <- c(0.12, 0.5, 0.32, 0.28, 0.18, 0.19, 0.33, 0.45, 0.3, 0.59, 0.36, 0.34, 0.51, 0.41)
+  for (s in 1:60) {
+    args <- list(ras, loci = c(9L, 8L), spreadProb = sp, maxSize = 100, minSize = 10, minSizeTries = 3L)
+    one <- withr::with_seed(s, do.call(spreadCpp, args))
+    steps <- withr::with_seed(s, .spreadCppStepwise(args))
+    expect_identical(steps[order(id, indices), list(id, indices)],
+                     one[order(id, indices), list(id, indices)], info = paste("seed", s))
+  }
+})
+
+test_that("spreadCpp: a spread stopped by iterations has active cells and a state; a finished one has neither", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- mkRas(40L)
+  part <- withr::with_seed(1, spreadCpp(ras, c(300L, 1100L), 0.3, iterations = 2))
+  expect_true(any(part$active))
+  expect_false(is.null(attr(part, "spreadCppState")))
+  done <- withr::with_seed(1, spreadCpp(ras, c(300L, 1100L), 0.3))
+  expect_false(any(done$active))
+  expect_null(attr(done, "spreadCppState"))
+
+  ## without the attribute (most data.table operations drop it) it still continues
+  bare <- data.table::copy(part)
+  data.table::setattr(bare, "spreadCppState", NULL)
+  more <- withr::with_seed(2, spreadCpp(ras, spreadProb = 0.3, spreadState = bare))
+  expect_true(all(part$indices %in% more$indices))
+  expect_identical(anyDuplicated(more$indices), 0L)
+  expect_setequal(unique(more$id), unique(part$id))
+  expect_false(any(more$active))
+
+  expect_error(spreadCpp(ras, 300L, 0.3, spreadState = part), "not both")
+  expect_error(spreadCpp(ras, spreadProb = 0.3, spreadState = data.frame(a = 1)), "columns")
+})
+
+test_that("spreadCpp: persistence and spreadProbLater", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- mkRas(21L)
+  mid <- 221L                                     # the centre cell
+  ## spreadProbLater replaces spreadProb from generation 2: one ring, then nothing
+  ring <- spreadCpp(ras, mid, 1, spreadProbLater = 0)
+  expect_identical(nrow(ring), 9L)
+  ## also across calls: generation 2 is the first of the resumed call
+  first <- spreadCpp(ras, mid, 1, spreadProbLater = 0, iterations = 1)
+  expect_identical(nrow(spreadCpp(ras, spreadProb = 1, spreadProbLater = 0, spreadState = first)), 9L)
+
+  ## a persisting cell stays active while it has something to burn
+  p <- withr::with_seed(1, spreadCpp(ras, mid, 1e-9, persistence = 1, iterations = 5))
+  expect_identical(p[active == TRUE, indices], mid)
+  ## and stops when it has not: spreadProb 0 means no burnable neighbour
+  expect_false(any(spreadCpp(ras, mid, 0, persistence = 1, iterations = 5)$active))
+  ## no persistence: no extra random draws
+  expect_identical(withr::with_seed(3, spreadCpp(ras, mid, 0.3, persistence = 0)),
+                   withr::with_seed(3, spreadCpp(ras, mid, 0.3)))
+  expect_error(spreadCpp(ras, mid, 0.3, persistence = 2), "between 0 and 1")
 })
