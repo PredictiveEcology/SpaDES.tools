@@ -145,13 +145,15 @@ linkProbCpp <- function(link, x, linkPars) {
 #'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
 #'   cell), `active` (integer; the active cells, in order), `iterations` (generations
 #'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`,
-#'   `fallback` and `stuck` (optional). `loci` then holds each fire's ignition cell.
+#'   `fallback`, and optionally `stuck` and `idle`. `loci` then holds each fire's ignition cell.
 #'
 #' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 #'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
 #'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
 #'   `actCells`, `iterations`, and per fire `cap`, `floor`, `rejecting` and `stuck` (the
-#'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none).
+#'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none), and
+#'   `idle` (generations in a row a fire under minSize has caught nothing). Also `capped`:
+#'   how many fires rule 6 stopped because they caught nothing for 1000 generations.
 #' @keywords internal
 #' @rdname spreadCppEngine
 spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE, persistence = as.numeric( c()), resume = NULL) {

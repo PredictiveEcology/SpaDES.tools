@@ -320,6 +320,30 @@ test_that("a fire boxed in by NA or 0 stops below minSize", {
   }
 })
 
+test_that("a fire under minSize that catches nothing for 1000 generations stops, with a warning", {
+  testInit(c("terra", "data.table", "withr"))
+  ras <- mkRas(20L)
+  sp <- rep(1e-9, terra::ncell(ras))
+  expect_warning(out <- withr::with_seed(1, spreadCpp(ras, loci = c(50L, 250L), spreadProb = sp,
+                                                     minSizeTries = 0L, minSize = 9)),
+                 "2 fire\\(s\\) under `minSize` caught nothing for 1000 generations")
+  expect_setequal(out$indices, c(50L, 250L))
+  expect_false(any(out$active))
+  ## the count carries over a continued spread: 500 + 499 generations go on, the 1000th stops
+  args <- list(ras, spreadProb = sp, minSizeTries = 0L, minSize = 9)
+  part <- withr::with_seed(1, do.call(spreadCpp, c(args, loci = 50L, iterations = 500)))
+  part <- withr::with_seed(2, do.call(spreadCpp, c(args, list(spreadState = part), iterations = 499)))
+  expect_true(all(part$active))
+  expect_warning(done <- withr::with_seed(3, do.call(spreadCpp, c(args, list(spreadState = part), iterations = 1))),
+                 "caught nothing")
+  expect_false(any(done$active))
+  ## jumpTries still get their chance before it stops
+  isl <- rep(1e-9, terra::ncell(ras)); isl[c(205:215)] <- 1
+  out <- withr::with_seed(4, suppressWarnings(spreadCpp(ras, loci = 50L, spreadProb = isl, minSizeTries = 0L,
+                                                        minSize = 9, jumpTries = 50L, jumpMeanDist = 10)))
+  expect_gt(nrow(out), 1L)
+})
+
 test_that("minSize is per fire", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(80L)
