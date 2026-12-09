@@ -13,7 +13,7 @@
   if (any(toset)) options(opts.spades[toset])
 
   ## import functions using backports:
-  backports::import(pkgname, "isFALSE")
+  backports::import(pkgname, c("isFALSE", "%||%"))
 
   invisible()
 }

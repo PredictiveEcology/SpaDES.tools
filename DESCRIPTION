@@ -2,7 +2,7 @@ Type: Package
 Package: SpaDES.tools
 Title: Additional Tools for Developing Spatially Explicit Discrete Event
     Simulation (SpaDES) Models
-Version: 2.2.0.9006
+Version: 2.2.0.9007
 Date: 2026-10-27
 Authors@R: c(
     person("Eliot J B", "McIntire", , "eliot.mcintire@nrcan-rncan.gc.ca", role = "aut",
@@ -27,9 +27,9 @@ URL: https://spades-tools.predictiveecology.org,
     https://github.com/PredictiveEcology/SpaDES.tools
 BugReports: https://github.com/PredictiveEcology/SpaDES.tools/issues
 Depends:
-    R (>= 4.4)
+    R (>= 4.3)
 Imports:
-    backports,
+    backports (>= 1.5.0),
     checkmate (>= 1.8.2),
     data.table (>= 1.10.4),
     fpCompare (>= 0.2.1),
