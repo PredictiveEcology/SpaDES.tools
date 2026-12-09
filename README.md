@@ -1,7 +1,7 @@
 <!-- badges: start -->
 [![CRAN_Status_Badge](https://www.r-pkg.org/badges/version/SpaDES.tools)](https://cran.r-project.org/package=SpaDES.tools)
 [![Downloads](https://cranlogs.r-pkg.org/badges/grand-total/SpaDES.tools)](https://cran.r-project.org/package=SpaDES.tools)
-[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/workflows/R-CMD-check/badge.svg)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
+[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
 <!-- badges: end -->
 
 <img align="right" width="80" pad="20" src="https://github.com/PredictiveEcology/SpaDES/raw/main/man/figures/SpaDES.png">
@@ -146,7 +146,7 @@ Everything else is an R package and will be pulled in automatically.
 
 ### Current stable release
 
-[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/workflows/R-CMD-check/badge.svg?branch=main)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
+[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/actions/workflows/R-CMD-check.yaml/badge.svg?branch=main)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
 [![Codecov test coverage](https://codecov.io/gh/PredictiveEcology/SpaDES.tools/branch/main/graph/badge.svg)](https://app.codecov.io/gh/PredictiveEcology/SpaDES.tools?branch=main)
 
 **From CRAN:**
@@ -164,7 +164,7 @@ remotes::install_github("PredictiveEcology/SpaDES.tools", ref = "main", dependen
 
 ### Development version
 
-[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/workflows/R-CMD-check/badge.svg?branch=development)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
+[![R build status](https://github.com/PredictiveEcology/SpaDES.tools/actions/workflows/R-CMD-check.yaml/badge.svg?branch=development)](https://github.com/PredictiveEcology/SpaDES.tools/actions)
 [![Codecov test coverage](https://codecov.io/gh/PredictiveEcology/SpaDES.tools/branch/development/graph/badge.svg)](https://app.codecov.io/gh/PredictiveEcology/SpaDES.tools?branch=development)
 
 **From R-universe** — pre-built binaries for Windows and macOS, so no compiler
