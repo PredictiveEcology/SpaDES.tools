@@ -379,7 +379,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
       out <- engine(spreadProbLater, iterations - 1,
                     list(fire = out$id, cell = out$indices, active = out$actCells,
                          iterations = out$iterations, cap = out$cap, floor = out$floor,
-                         tries = out$tries, rejecting = out$rejecting, fallback = out$fallback))
+                         tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
+                         stuck = out$stuck))
   }
 
   ids <- if (length(resume)) fireIds[out$id] else out$id
@@ -397,7 +398,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                         list(id = if (length(resume)) fireIds else seq_along(loci),
                              initialLocus = loci, iterations = out$iterations,
                              active = out$actCells, cap = out$cap, floor = out$floor,
-                             tries = out$tries, rejecting = out$rejecting, fallback = out$fallback))
+                             tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
+                             stuck = out$stuck))
   dt[]
 }
 
@@ -424,7 +426,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
        cap = if (ok) as.numeric(st$cap) else none, floor = if (ok) as.numeric(st$floor) else none,
        tries = if (ok) as.integer(st$tries) else integer(),
        rejecting = if (ok) as.integer(st$rejecting) else integer(),
-       fallback = if (ok) as.integer(st$fallback) else integer())
+       fallback = if (ok) as.integer(st$fallback) else integer(),
+       stuck = if (ok) as.numeric(st$stuck) else none)
 }
 
 ## The links of spreadCpp(link =): their parameters, in the order spreadCppEngine() takes them.
