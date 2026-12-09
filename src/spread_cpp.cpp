@@ -106,7 +106,8 @@ using namespace Rcpp;
 //     Done in R by rule 13: spreadCpp() runs generation 1, then continues the
 //     spread with spreadProbLater as its spreadProb, so the engine has no switch.
 // 13. Resuming. A spread stopped by `iterations` returns its active cells, the
-//     generation count and each fire's state (cap, minSize target, rule 8 tries),
+//     generation count and each fire's state (cap, minSize target, rule 8 tries,
+//     the target of a fire rule 6 stopped that a rejected try can restart),
 //     and the cells rule 15 holds back a generation, and continues from them when
 //     given back: the cells already burned keep their fires, and the active and
 //     held-back cells spread when they would have. With the
@@ -250,16 +251,17 @@ NumericVector linkProbCpp(int link, NumericVector x, NumericVector linkPars) {
 //' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
 //'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
 //'   cell), `active` (integer; the active cells, in order), `iterations` (generations
-//'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`
-//'   and `fallback`; optionally `late` (integer; cells caught diagonally that start
-//'   spreading a generation late, rule 15, in order). `loci` then holds each fire's ignition cell.
+//'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`,
+//'   `fallback` and `stuck` (optional); optionally `late` (integer; cells caught diagonally
+//'   that start spreading a generation late, rule 15, in order). `loci` then holds each fire's ignition cell.
 //' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.
 //' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 15).
 //'
 //' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 //'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
 //'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
-//'   `actCells`, `iterations`, per fire `cap`, `floor` and `rejecting`, and `late` (rule 15).
+//'   `actCells`, `iterations`, per fire `cap`, `floor`, `rejecting` and `stuck` (the
+//'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none), and `late` (rule 15).
 //' @keywords internal
 //' @rdname spreadCppEngine
 // [[Rcpp::export]]
@@ -340,7 +342,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   // rule 13: the spread to continue, if any; its per-fire vectors are length nFire or 0
   const bool resuming = !Rf_isNull(resume);
   IntegerVector rFire, rCell, rAct, rLate;
-  NumericVector rCap, rFloor;
+  NumericVector rCap, rFloor, rStuck;
   IntegerVector rTries, rRejecting, rFallback;
   double it0 = 0.0;
   if (resuming) {
@@ -349,11 +351,12 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     rCap = r["cap"]; rFloor = r["floor"];
     rTries = r["tries"]; rRejecting = r["rejecting"]; rFallback = r["fallback"];
     if (r.containsElementNamed("late")) rLate = r["late"];
+    if (r.containsElementNamed("stuck")) rStuck = r["stuck"];
     it0 = as<double>(r["iterations"]);
     if (rFire.size() != rCell.size()) stop("`resume`: `fire` and `cell` must be the same length.");
     if ((rCap.size() != 0 && rCap.size() != nFire) || rFloor.size() != rCap.size() ||
         (rTries.size() != 0 && rTries.size() != nFire) || rRejecting.size() != rTries.size() ||
-        rFallback.size() != rTries.size())
+        rFallback.size() != rTries.size() || (rStuck.size() != 0 && rStuck.size() != nFire))
       stop("`resume`: the per-fire vectors must be one element per fire, or empty.");
   }
 
@@ -374,6 +377,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     floorSz[(size_t) f] = (m < cap[(size_t) f]) ? m : cap[(size_t) f];
     if (rFloor.size() && rFloor[f] < floorSz[(size_t) f]) floorSz[(size_t) f] = rFloor[f];   // rule 13: e.g. a stuck fire
     if (floorSz[(size_t) f] > 1.0) anyFloor = true;
+    if (rStuck.size() && rStuck[f] > 1.0) anyFloor = true;   // rule 13: a stuck fire's target can return (#161)
   }
   std::vector< std::vector<int> > pool(anyFloor ? (size_t) nFire : 0);
   std::vector<char> blob(anyFloor ? (size_t) nFire : 0, 0), fuelSeen(anyFloor ? (size_t) nFire : 0, 0);
@@ -475,8 +479,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         tryCells[(size_t) f].push_back(c); tryRows[(size_t) f].push_back(outId.size() - 1);
       } else if (anyFloor) pool[(size_t) f].push_back(c);
     }
-    for (int f = 0; anyFloor && f < nFire; ++f)   // rule 6: only a fire under its target keeps its pool
-      if (!(size[(size_t) f] < floorSz[(size_t) f])) std::vector<int>().swap(pool[(size_t) f]);
+    for (int f = 0; anyFloor && f < nFire; ++f)   // rule 6: only a fire under its target, or stuck, keeps its pool
+      if (!(size[(size_t) f] < floorSz[(size_t) f]) && !(rStuck.size() && rStuck[f] > 0.0))
+        std::vector<int>().swap(pool[(size_t) f]);
     for (R_xlen_t i = 0; i < rAct.size(); ++i) {
       const int c = rAct[i];
       if (c < 1 || c > numCell || state[(size_t) c - 1] == 0)
@@ -532,11 +537,48 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   bool isDiag[8];
   for (int d = 0; d < nDir; ++d) isDiag[d] = diagonalCorrection && dc[d] != 0 && dr[d] != 0;
 
+  // rule 8: a cell freed by a rejected try can be the fuel that a persisting fire next to it lacked
+  // (#161). A fire still below its target this generation has fuel after all; one that rule 6 already
+  // stopped for want of fuel resumes. stuckAt[f] is the target of a fire rule 6 stopped, 0 if none.
+  std::vector<double> stuckAt(rej ? (size_t) nFire : 0, 0.0);
+  std::vector<int> freed;
+  // refuel() can only matter to a fire persisting this generation or one rule 6 stopped; with neither,
+  // rejected tries skip it (most rejections happen before any fire has fallen back)
+  int nStuck = 0; bool anyBlobGen = false;
+  for (int f = 0; rej && f < (int) rStuck.size(); ++f)   // rule 13
+    if (rStuck[f] > 0.0) { stuckAt[(size_t) f] = rStuck[f]; ++nStuck; }
+  // rule 6 with a bias: a probability below 2^-32, the step of R's default generator, practically never catches
+  const double kCanCatch = 2.3283064365386963e-10;
+  auto refuel = [&](int t) {
+    if (state[(size_t) t - 1] != 0) return;              // retaken by a restart
+    const int colMod = t % numCol;
+    for (int d = 0; d < nDir; ++d) {
+      if (dc[d] == -1 && colMod == leftCol) continue;
+      if (dc[d] ==  1 && colMod == 0) continue;
+      const int u = t + dr[d] * numCol + dc[d];
+      if (u < 1 || u > numCell) continue;
+      const int g = state[(size_t) u - 1] - 1;
+      if (g < 0) continue;
+      double p = probOf(t, g);
+      if (ISNAN(p) || !(p > 0.0)) continue;
+      if (useBias && p < 1.0) {                            // rule 14: as rule 6, from u towards t
+        double bx = oneBias ? bxp[0] : bxp[u - 1], by = oneBias ? byp[0] : byp[u - 1];
+        if (ISNAN(bx) || ISNAN(by)) { bx = 0.0; by = 0.0; }
+        const double eta = std::log(p / (1.0 - p)) - bx * ux[d] - by * uy[d];
+        p = 1.0 / (1.0 + std::exp(-eta));
+        if (!(p >= kCanCatch)) continue;
+      }
+      if (blob[(size_t) g]) fuelSeen[(size_t) g] = 1;
+      else if (stuckAt[(size_t) g] > 0.0) {
+        floorSz[(size_t) g] = stuckAt[(size_t) g]; stuckAt[(size_t) g] = 0.0; --nStuck;
+        actCell.push_back(u); actFire.push_back(g);
+      }
+    }
+  };
+
   std::vector<int> order;
   std::vector<int> reached;                               // fires that reached their minSize this generation
   std::vector<char> isReached(anyFloor ? (size_t) nFire : 0, 0);
-  // rule 6 with a bias: a probability below 2^-32, the step of R's default generator, practically never catches
-  const double kCanCatch = 2.3283064365386963e-10;
   // rule 11: an active cell stays active with its persistence, while it has something to burn
   // (an unburned neighbour with spreadProb above 0; with a bias, rule 14, one it can catch, as in
   // rule 6). Checked here, after the generation, not while drawing, so a spread without
@@ -595,6 +637,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         fuelSeen[(size_t) f] = 0;
         if (blob[(size_t) f]) anyBlob = true;
       }
+      anyBlobGen = anyBlob;
       if (anyBlob) {
         size_t w = 0;                                   // keep the others' last catches
         for (size_t i = 0; i < actCell.size(); ++i) {
@@ -711,6 +754,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         // rejected: undo this try; it has no cells left in actCell or lateCell
         const std::vector<int> &tc = tryCells[(size_t) f];
         for (size_t i = 0; i < tc.size(); ++i) state[(size_t) tc[i] - 1] = 0;
+        if (nStuck > 0 || anyBlobGen) freed.insert(freed.end(), tc.begin(), tc.end());
         const std::vector<size_t> &tr = tryRows[(size_t) f];
         for (size_t i = 0; i < tr.size(); ++i) outId[tr[i]] = 0;
         tryCells[(size_t) f].clear(); tryRows[(size_t) f].clear();
@@ -741,6 +785,8 @@ List spreadCppEngine(int numCol, int numCell, int directions,
         noteBurn(f, c);
         pool[(size_t) f].push_back(c);
       }
+      for (size_t i = 0; i < freed.size(); ++i) refuel(freed[i]);
+      freed.clear();
     }
 
     // rule 6: a fire below its target with nothing burnable left stops; one that
@@ -784,8 +830,9 @@ List spreadCppEngine(int numCol, int numCell, int directions,
             break;
           }
           if (!jumped) {                                 // stop where it is
+            if (rej) { stuckAt[(size_t) f] = floorSz[(size_t) f]; ++nStuck; }   // its cells stay in pool for refuel()
+            else std::vector<int>().swap(pool[(size_t) f]);
             floorSz[(size_t) f] = size[(size_t) f];
-            std::vector<int>().swap(pool[(size_t) f]);
             continue;
           }
           if (size[(size_t) f] >= floorSz[(size_t) f]) { reached.push_back(f); continue; }
@@ -869,5 +916,6 @@ List spreadCppEngine(int numCol, int numCell, int directions,
                       Named("iterations") = it,
                       Named("cap") = NumericVector(cap.begin(), cap.end()),
                       Named("floor") = NumericVector(floorSz.begin(), floorSz.end()),
-                      Named("late") = IntegerVector(lateCell.begin(), lateCell.end()));
+                      Named("late") = IntegerVector(lateCell.begin(), lateCell.end()),
+                      Named("stuck") = NumericVector(stuckAt.begin(), stuckAt.end()));
 }

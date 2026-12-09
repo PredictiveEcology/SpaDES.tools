@@ -446,7 +446,7 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                     list(fire = out$id, cell = out$indices, active = out$actCells,
                          iterations = out$iterations, cap = out$cap, floor = out$floor,
                          tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                         late = out$late))
+                         late = out$late, stuck = out$stuck))
   }
 
   ids <- if (length(resume)) fireIds[out$id] else out$id
@@ -465,7 +465,7 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                              initialLocus = loci, iterations = out$iterations,
                              active = out$actCells, cap = out$cap, floor = out$floor,
                              tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                             late = out$late))
+                             late = out$late, stuck = out$stuck))
   dt[]
 }
 
@@ -493,7 +493,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
        tries = if (ok) as.integer(st$tries) else integer(),
        rejecting = if (ok) as.integer(st$rejecting) else integer(),
        fallback = if (ok) as.integer(st$fallback) else integer(),
-       late = if (ok) as.integer(st$late) else integer())
+       late = if (ok) as.integer(st$late) else integer(),
+       stuck = if (ok) as.numeric(st$stuck) else none)
 }
 
 ## The links of spreadCpp(link =): their parameters, in the order spreadCppEngine() takes them.
