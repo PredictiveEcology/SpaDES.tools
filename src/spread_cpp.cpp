@@ -41,8 +41,10 @@ using namespace Rcpp;
 //     cell of the patch with an unburned, burnable neighbour (its perimeter);
 //     from then on rule 1 applies again: only the cells that caught last spread.
 //     A fire under minSize with no unburned neighbour whose spreadProb is > 0
-//     (and not NA) is stuck; otherwise only `iterations` bounds how long a very
-//     low spreadProb takes. minSize 0 never enters this branch, so the random
+//     (and not NA) is stuck. So is one that has caught nothing for kIdleMax (1000)
+//     generations in a row: a very low spreadProb makes minSize unlikely, and without
+//     this it would wait about 1/spreadProb generations; spreadCpp() warns when this
+//     stops a fire. minSize 0 never enters this branch, so the random
 //     stream is exactly as without it.
 //  7. Jumping (only when stuck under minSize, and only if jumpTries > 0). Up to
 //     jumpTries attempts: a random cell of the fire, a distance from an
@@ -106,7 +108,8 @@ using namespace Rcpp;
 //     spread with spreadProbLater as its spreadProb, so the engine has no switch.
 // 13. Resuming. A spread stopped by `iterations` returns its active cells, the
 //     generation count and each fire's state (cap, minSize target, rule 8 tries,
-//     the target of a fire rule 6 stopped that a rejected try can restart),
+//     the target of a fire rule 6 stopped that a rejected try can restart, and
+//     how many generations in a row a fire under minSize has caught nothing),
 //     and continues from them when given back: the cells already burned keep
 //     their fires, and the active cells spread next in the same order. With the
 //     same random numbers, one call and the same spread in several calls burn
@@ -228,13 +231,15 @@ NumericVector linkProbCpp(int link, NumericVector x, NumericVector linkPars) {
 //'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
 //'   cell), `active` (integer; the active cells, in order), `iterations` (generations
 //'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`,
-//'   `fallback` and `stuck` (optional). `loci` then holds each fire's ignition cell.
+//'   `fallback`, and optionally `stuck` and `idle`. `loci` then holds each fire's ignition cell.
 //'
 //' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 //'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
 //'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
 //'   `actCells`, `iterations`, and per fire `cap`, `floor`, `rejecting` and `stuck` (the
-//'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none).
+//'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none), and
+//'   `idle` (generations in a row a fire under minSize has caught nothing). Also `capped`:
+//'   how many fires rule 6 stopped because they caught nothing for 1000 generations.
 //' @keywords internal
 //' @rdname spreadCppEngine
 // [[Rcpp::export]]
@@ -313,7 +318,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const bool resuming = !Rf_isNull(resume);
   IntegerVector rFire, rCell, rAct;
   NumericVector rCap, rFloor, rStuck;
-  IntegerVector rTries, rRejecting, rFallback;
+  IntegerVector rTries, rRejecting, rFallback, rIdle;
   double it0 = 0.0;
   if (resuming) {
     List r(resume);
@@ -321,11 +326,13 @@ List spreadCppEngine(int numCol, int numCell, int directions,
     rCap = r["cap"]; rFloor = r["floor"];
     rTries = r["tries"]; rRejecting = r["rejecting"]; rFallback = r["fallback"];
     if (r.containsElementNamed("stuck")) rStuck = r["stuck"];
+    if (r.containsElementNamed("idle")) rIdle = r["idle"];
     it0 = as<double>(r["iterations"]);
     if (rFire.size() != rCell.size()) stop("`resume`: `fire` and `cell` must be the same length.");
     if ((rCap.size() != 0 && rCap.size() != nFire) || rFloor.size() != rCap.size() ||
         (rTries.size() != 0 && rTries.size() != nFire) || rRejecting.size() != rTries.size() ||
-        rFallback.size() != rTries.size() || (rStuck.size() != 0 && rStuck.size() != nFire))
+        rFallback.size() != rTries.size() || (rStuck.size() != 0 && rStuck.size() != nFire) ||
+        (rIdle.size() != 0 && rIdle.size() != nFire))
       stop("`resume`: the per-fire vectors must be one element per fire, or empty.");
   }
 
@@ -350,6 +357,12 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   }
   std::vector< std::vector<int> > pool(anyFloor ? (size_t) nFire : 0);
   std::vector<char> blob(anyFloor ? (size_t) nFire : 0, 0), fuelSeen(anyFloor ? (size_t) nFire : 0, 0);
+  // rule 6: generations in a row a fire under its target has caught nothing; at kIdleMax it stops
+  const int kIdleMax = 1000;
+  std::vector<int> idle(anyFloor ? (size_t) nFire : 0, 0);
+  std::vector<double> startSize(anyFloor ? (size_t) nFire : 0, 0.0);
+  for (int f = 0; anyFloor && f < (int) rIdle.size(); ++f) idle[(size_t) f] = rIdle[f];   // rule 13
+  int capped = 0;
   // rule 7: jump distances, truncated exponential on [jumpLo, jumpHi] cells
   if (jumpTries < 0) stop("`jumpTries` must be 0 or more.");
   if (jumpTries > 0 && !(jumpMeanDist > 0.0)) stop("`jumpMeanDist` must be positive.");
@@ -553,6 +566,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
       for (int f = 0; f < nFire; ++f) {
         blob[(size_t) f] = (size[(size_t) f] < floorSz[(size_t) f] && !(rej && rejecting[(size_t) f])) ? 1 : 0;
         fuelSeen[(size_t) f] = 0;
+        startSize[(size_t) f] = size[(size_t) f];
         if (blob[(size_t) f]) anyBlob = true;
       }
       anyBlobGen = anyBlob;
@@ -682,7 +696,8 @@ List spreadCppEngine(int numCol, int numCell, int directions,
       for (int f = 0; f < nFire; ++f) {
         if (!blob[(size_t) f]) continue;
         if (size[(size_t) f] >= floorSz[(size_t) f]) { reached.push_back(f); continue; }
-        if (!fuelSeen[(size_t) f]) {                     // stuck (rule 6)
+        idle[(size_t) f] = (size[(size_t) f] > startSize[(size_t) f]) ? 0 : idle[(size_t) f] + 1;
+        if (!fuelSeen[(size_t) f] || idle[(size_t) f] >= kIdleMax) {   // stuck (rule 6)
           bool jumped = false;
           std::vector<int> &pc = pool[(size_t) f];
           for (int a = 0; a < jumpTries && !pc.empty(); ++a) {   // rule 7
@@ -715,11 +730,14 @@ List spreadCppEngine(int numCol, int numCell, int directions,
             break;
           }
           if (!jumped) {                                 // stop where it is
+            if (fuelSeen[(size_t) f]) ++capped;          // stopped by kIdleMax, not for want of fuel
+            idle[(size_t) f] = 0;
             if (rej) { stuckAt[(size_t) f] = floorSz[(size_t) f]; ++nStuck; }   // its cells stay in pool for refuel()
             else std::vector<int>().swap(pool[(size_t) f]);
             floorSz[(size_t) f] = size[(size_t) f];
             continue;
           }
+          idle[(size_t) f] = 0;                          // the jump caught
           if (size[(size_t) f] >= floorSz[(size_t) f]) { reached.push_back(f); continue; }
         }
         keep = true;
@@ -798,5 +816,7 @@ List spreadCppEngine(int numCol, int numCell, int directions,
                       Named("iterations") = it,
                       Named("cap") = NumericVector(cap.begin(), cap.end()),
                       Named("floor") = NumericVector(floorSz.begin(), floorSz.end()),
-                      Named("stuck") = NumericVector(stuckAt.begin(), stuckAt.end()));
+                      Named("stuck") = NumericVector(stuckAt.begin(), stuckAt.end()),
+                      Named("idle") = IntegerVector(idle.begin(), idle.end()),
+                      Named("capped") = capped);
 }
