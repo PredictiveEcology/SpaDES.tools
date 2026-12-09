@@ -62,21 +62,22 @@ their still-unburned neighbours, so the fire grows into a patch shaped by
 of the patch that still has an unburned, burnable neighbour (its perimeter),
 not only from the cells that caught last; after that only the cells that
 caught in the last generation spread, as usual. A fire under \code{minSize} with no unburned
-neighbour whose \code{spreadProb} is above 0 (and not \code{NA}) stops where it is;
-otherwise only \code{iterations} limits how long a very low \code{spreadProb} takes to
-get there. Must not exceed \code{maxSize}. The default, 0, is the behaviour
-without it, with the same random draws. Used to start every escaped fire at
+neighbour whose \code{spreadProb} is above 0 (and not \code{NA}) stops where it is, and
+so does one that catches nothing for 1000 generations in a row, with a warning:
+a very low \code{spreadProb} makes \code{minSize} unlikely. Must not exceed \code{maxSize}.
+The default, 0, is the behaviour without it, with the same random draws. Used to start every escaped fire at
 the escape size, e.g. \code{minSize = 9} cells for 50 ha at 5.76-ha cells.}
 
 \item{jumpTries}{Integer, default 0 (off). Only for a fire that is still under
 \code{minSize} and stuck -- none of its burning cells has an unburned neighbour
-with \code{spreadProb} above 0 -- up to \code{jumpTries} attempts are made to jump: a
-random cell of the fire, a distance drawn from an exponential with mean
-\code{jumpMeanDist}, truncated to 1.5-20 cells so it clears the adjacent ring,
-and a uniform direction. A target off the landscape, already burned or
-unburnable is rejected; otherwise it catches with its \code{spreadProb}. The first
-success joins the fire and the fire keeps growing from all its cells. If
-every attempt fails the fire stops where it is. With 0 no extra random draws
+with \code{spreadProb} above 0, or it has caught nothing for 1000 generations --
+up to \code{jumpTries} attempts are made to jump: a random cell of the fire, a
+distance drawn from an exponential with mean \code{jumpMeanDist}, truncated to
+1.5-20 cells so it clears the adjacent ring, and a uniform direction. A
+target off the landscape, already burned or unburnable is rejected;
+otherwise it catches with its \code{spreadProb}. The first success joins the
+fire and the fire keeps growing from all its cells. If every attempt fails
+the fire stops where it is. With 0 no extra random draws
 are made. This is a fixed rule for fires trapped in small patches, not a
 fitted spotting process; spotting tied to fire weather is future work.}
 

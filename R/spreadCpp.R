@@ -124,20 +124,21 @@ utils::globalVariables(c("id"))
 #'   of the patch that still has an unburned, burnable neighbour (its perimeter),
 #'   not only from the cells that caught last; after that only the cells that
 #'   caught in the last generation spread, as usual. A fire under `minSize` with no unburned
-#'   neighbour whose `spreadProb` is above 0 (and not `NA`) stops where it is;
-#'   otherwise only `iterations` limits how long a very low `spreadProb` takes to
-#'   get there. Must not exceed `maxSize`. The default, 0, is the behaviour
-#'   without it, with the same random draws. Used to start every escaped fire at
+#'   neighbour whose `spreadProb` is above 0 (and not `NA`) stops where it is, and
+#'   so does one that catches nothing for 1000 generations in a row, with a warning:
+#'   a very low `spreadProb` makes `minSize` unlikely. Must not exceed `maxSize`.
+#'   The default, 0, is the behaviour without it, with the same random draws. Used to start every escaped fire at
 #'   the escape size, e.g. `minSize = 9` cells for 50 ha at 5.76-ha cells.
 #' @param jumpTries Integer, default 0 (off). Only for a fire that is still under
 #'   `minSize` and stuck -- none of its burning cells has an unburned neighbour
-#'   with `spreadProb` above 0 -- up to `jumpTries` attempts are made to jump: a
-#'   random cell of the fire, a distance drawn from an exponential with mean
-#'   `jumpMeanDist`, truncated to 1.5-20 cells so it clears the adjacent ring,
-#'   and a uniform direction. A target off the landscape, already burned or
-#'   unburnable is rejected; otherwise it catches with its `spreadProb`. The first
-#'   success joins the fire and the fire keeps growing from all its cells. If
-#'   every attempt fails the fire stops where it is. With 0 no extra random draws
+#'   with `spreadProb` above 0, or it has caught nothing for 1000 generations --
+#'   up to `jumpTries` attempts are made to jump: a random cell of the fire, a
+#'   distance drawn from an exponential with mean `jumpMeanDist`, truncated to
+#'   1.5-20 cells so it clears the adjacent ring, and a uniform direction. A
+#'   target off the landscape, already burned or unburnable is rejected;
+#'   otherwise it catches with its `spreadProb`. The first success joins the
+#'   fire and the fire keeps growing from all its cells. If every attempt fails
+#'   the fire stops where it is. With 0 no extra random draws
 #'   are made. This is a fixed rule for fires trapped in small patches, not a
 #'   fitted spotting process; spotting tied to fire weather is future work.
 #' @param jumpMeanDist Mean jump distance in cells (see `jumpTries`). Default 3.
@@ -441,13 +442,19 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     ## generation 1 with spreadProb, then the same spread continued (rule 13 in
     ## src/spread_cpp.cpp) with spreadProbLater; the engine has no switch of its own
     out <- engine(spreadProb, min(iterations, 1), resume)
-    if ((length(out$actCells) || length(out$late)) && iterations > 1)
+    if ((length(out$actCells) || length(out$late)) && iterations > 1) {
+      capped <- out$capped
       out <- engine(spreadProbLater, iterations - 1,
                     list(fire = out$id, cell = out$indices, active = out$actCells,
                          iterations = out$iterations, cap = out$cap, floor = out$floor,
                          tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                         late = out$late, stuck = out$stuck))
+                         late = out$late, stuck = out$stuck, idle = out$idle))
+      out$capped <- out$capped + capped
+    }
   }
+  if (isTRUE(out$capped > 0))
+    warning(out$capped, " fire(s) under `minSize` caught nothing for 1000 generations and stopped there; ",
+            "`spreadProb` is probably too low for `minSize` to be likely.", call. = FALSE)
 
   ids <- if (length(resume)) fireIds[out$id] else out$id
   dt <- data.table::data.table(id = ids, initialLocus = out$initialLocus,
@@ -465,7 +472,7 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                              initialLocus = loci, iterations = out$iterations,
                              active = out$actCells, cap = out$cap, floor = out$floor,
                              tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                             late = out$late, stuck = out$stuck))
+                             late = out$late, stuck = out$stuck, idle = out$idle))
   dt[]
 }
 
@@ -494,7 +501,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
        rejecting = if (ok) as.integer(st$rejecting) else integer(),
        fallback = if (ok) as.integer(st$fallback) else integer(),
        late = if (ok) as.integer(st$late) else integer(),
-       stuck = if (ok) as.numeric(st$stuck) else none)
+       stuck = if (ok) as.numeric(st$stuck) else none,
+       idle = if (ok) as.integer(st$idle) else integer())
 }
 
 ## The links of spreadCpp(link =): their parameters, in the order spreadCppEngine() takes them.
