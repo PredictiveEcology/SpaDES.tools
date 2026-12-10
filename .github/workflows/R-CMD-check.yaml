@@ -38,5 +38,5 @@ jobs:
     with:
       # Extra legs SpaDES.tools tested pre-migration, on top of the reusable base
       # (release + oldrel-1 + ubuntu nosuggests): windows nosuggests, and
-      # windows/ubuntu oldrel-2.
-      extra-config: '[{"config":{"os":"windows-latest","nosuggests":true,"r":"release"}},{"config":{"os":"windows-latest","nosuggests":false,"r":"oldrel-2"}},{"config":{"os":"ubuntu-latest","nosuggests":false,"r":"oldrel-2"}}]'
+      # windows oldrel-2, and ubuntu R 4.3 (the oldest R in Depends).
+      extra-config: '[{"config":{"os":"windows-latest","nosuggests":true,"r":"release"}},{"config":{"os":"windows-latest","nosuggests":false,"r":"oldrel-2"}},{"config":{"os":"ubuntu-latest","nosuggests":false,"r":"4.3"}}]'
