@@ -88,7 +88,55 @@ test_that("option on: an unsupported argument falls back, with one message", {
                        returnIndices = TRUE))
 })
 
-test_that("option on: spread2 with iterations below the default runs spread2(), resumable", {
+test_that("option on: spread2 with iterations below the default goes to spreadCpp(), resumable exactly", {
+  testInit(c("terra", "data.table", "withr"))
+  .pkgEnv$spreadCppFallbackMessaged <- NULL
+  withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
+  ras <- mkRasOpt()
+  start <- c(1830L, 100L)                      # not in increasing pixel order
+  caps <- c(40, 25)
+  withr::local_options(spades.useSpreadCpp = TRUE)
+  cells <- function(x) x[order(initialPixels, pixels), list(initialPixels, pixels)]
+
+  ## one call, and the same spread one generation per call, reach the same cells
+  one <- withr::with_seed(1, spread2(ras, start = start, spreadProb = 0.3, maxSize = caps,
+                                     asRaster = FALSE))
+  withr::local_seed(1)
+  expect_no_message(
+    step <- spread2(ras, start = start, spreadProb = 0.3, maxSize = caps, iterations = 1,
+                    asRaster = FALSE)
+  )
+  expect_true(any(step$state == "activeSource"))
+  expect_false(is.null(attr(step, "spreadCppState")))
+  n <- 1
+  while (any(step$state == "activeSource")) {
+    step <- spread2(ras, start = step, spreadProb = 0.3, iterations = 1, asRaster = FALSE)
+    n <- n + 1
+  }
+  expect_gt(n, 2)
+  expect_identical(cells(step), cells(one))
+  expect_identical(step[, .N, by = "initialPixels"][match(start, initialPixels), N],
+                   as.integer(caps))
+
+  ## a raster from an earlier call continues too
+  r1 <- withr::with_seed(2, spread2(ras, start = start, spreadProb = 0.3, iterations = 2))
+  d1 <- withr::with_seed(2, spread2(ras, start = start, spreadProb = 0.3, iterations = 2,
+                                    asRaster = FALSE))
+  expect_identical(withr::with_seed(3, spread2(ras, start = r1, spreadProb = 0.3,
+                                               asRaster = FALSE)),
+                   withr::with_seed(3, spread2(ras, start = d1, spreadProb = 0.3,
+                                               asRaster = FALSE)))
+
+  ## caps first given on a later call count the cells already reached, in the order of start
+  esc <- withr::with_seed(4, spread2(ras, start = start, spreadProb = 1, iterations = 1,
+                                     asRaster = FALSE))
+  out <- withr::with_seed(4, spread2(ras, start = esc, spreadProb = 1, maxSize = caps,
+                                     asRaster = FALSE))
+  expect_identical(out[, .N, by = "initialPixels"][match(start, initialPixels), N],
+                   as.integer(caps))
+})
+
+test_that("option on: spread2's own output continues in spread2()", {
   testInit(c("terra", "data.table", "withr"))
   .pkgEnv$spreadCppFallbackMessaged <- NULL
   withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
@@ -96,28 +144,22 @@ test_that("option on: spread2 with iterations below the default runs spread2(), 
   start <- c(100L, 1830L)
   off <- withr::with_options(
     list(spades.useSpreadCpp = FALSE),
-    withr::with_seed(
-      1,
-      spread2(ras, start = start, spreadProb = 0.5, iterations = 1, asRaster = FALSE)
-    )
+    withr::with_seed(1, spread2(ras, start = start, spreadProb = 0.5, iterations = 1,
+                                asRaster = FALSE))
   )
   withr::local_options(spades.useSpreadCpp = TRUE)
   expect_message(
-    on <- withr::with_seed(
-      1,
-      spread2(ras, start = start, spreadProb = 0.5, iterations = 1, asRaster = FALSE)
-    ),
-    "iterations"
+    more <- withr::with_seed(2, spread2(ras, start = off, spreadProb = 0.5, asRaster = FALSE)),
+    "own algorithm"
   )
-  expect_true(any(on$state == "activeSource"))
-  expect_identical(on, off)
-  more <- withr::with_seed(2, spread2(ras, start = on, spreadProb = 0.5, asRaster = FALSE))
-  expect_gt(nrow(more), nrow(on))
+  expect_false(is.null(attr(more, "spreadState")))
+  expect_gt(nrow(more), nrow(off))
 
-  ## the default number of iterations, or more, still goes to spreadCpp()
+  ## the default number of iterations, or more, goes to spreadCpp() and finishes
   ref <- withr::with_seed(1, spreadCpp(ras, start, 0.5, minSizeTries = 0L, jumpTries = 1L))
   dflt <- withr::with_seed(1, spread2(ras, start = start, spreadProb = 0.5, asRaster = FALSE))
   expect_identical(dflt$pixels, ref$indices)
+  expect_true(all(dflt$state == "inactive"))
   expect_null(attr(dflt, "spreadState"))
   big <- withr::with_seed(
     1,
