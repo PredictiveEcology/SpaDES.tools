@@ -978,3 +978,35 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
     expect_identical(sort(out$pixels), 9:11)
   }
 })
+
+test_that("maxSize given when resuming counts earlier cells and follows the order of start (#144)", {
+  testInit("terra")
+  r <- terra::rast(nrows = 40, ncols = 40, xmin = 0, xmax = 40, ymin = 0, ymax = 40, vals = 0)
+  lo <- terra::cellFromRowCol(r, 10, 10)
+  hi <- terra::cellFromRowCol(r, 30, 30)
+  start <- c(hi, lo) # not in increasing pixel order
+  caps <- c(15, 30)  # hi capped at 15, lo at 30
+  sizes <- function(x) x[, .N, by = "initialPixels"][match(start, initialPixels), N]
+
+  ## caps on the resumed call only
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, asRaster = FALSE)
+  expect_message(
+    out <- spread2(r, start = escape, spreadProb = 1, maxSize = caps, asRaster = FALSE),
+    "Using the maxSize provided: 15, 30"
+  )
+  expect_identical(sizes(out), as.integer(caps))
+
+  ## caps on both calls, in the order of start: no mismatch
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, maxSize = caps,
+                    asRaster = FALSE)
+  expect_no_message(
+    out <- spread2(r, start = escape, spreadProb = 1, maxSize = caps, asRaster = FALSE)
+  )
+  expect_identical(sizes(out), as.integer(caps))
+
+  ## caps on the first call only
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, maxSize = caps,
+                    asRaster = FALSE)
+  out <- spread2(r, start = escape, spreadProb = 1, asRaster = FALSE)
+  expect_identical(sizes(out), as.integer(caps))
+})
