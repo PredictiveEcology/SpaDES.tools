@@ -2,12 +2,12 @@
 % Please edit documentation in R/spreadCpp.R
 \name{spreadShapeCheck}
 \alias{spreadShapeCheck}
-\title{Measure lattice anisotropy of spreadCpp() fires}
+\title{Measure lattice anisotropy of spreadCpp() events}
 \usage{
 spreadShapeCheck(
   spreadProb = 0.3,
   diagonalCorrection = FALSE,
-  nFires = 100,
+  nEvents = 100,
   maxSize = 3000,
   halfAngle = 10,
   directions = 8L
@@ -19,20 +19,20 @@ shapes are rough, well above it they are compact. Try a few values.}
 
 \item{diagonalCorrection}{Passed to \code{\link[=spreadCpp]{spreadCpp()}}.}
 
-\item{nFires}{Number of fires.}
+\item{nEvents}{Number of events.}
 
-\item{maxSize}{Cells per fire; the landscape is sized so fires stay inside it.}
+\item{maxSize}{Cells per event; the landscape is sized so events stay inside it.}
 
 \item{halfAngle}{Half-width of each direction's wedge, in degrees.}
 
 \item{directions}{4 or 8.}
 }
 \value{
-A one-row \code{data.frame}: \code{axisReach}, \code{diagReach} (mean over fires),
+A one-row \code{data.frame}: \code{axisReach}, \code{diagReach} (mean over events),
 \code{ratio} (\code{diagReach / axisReach}) and its bootstrap 95\% interval \code{lo}, \code{hi}.
 }
 \description{
-Burns many fires with no wind or slope on a homogeneous landscape, all from
+Runs many events with no wind or slope on a homogeneous landscape, all from
 the centre, and compares how far they reach along the axes (N, S, E, W) with
 how far they reach along the diagonals. An isotropic process gives a ratio
 near 1; uncorrected 8-neighbour spread gives a ratio above 1 (diagonals run
@@ -40,8 +40,8 @@ ahead). Use it to judge \code{diagonalCorrection} before relying on fitted wind 
 slope coefficients.
 }
 \details{
-Reach in a direction is the largest distance, in cell widths, of any burned
-cell within \code{halfAngle} degrees of that direction, averaged over fires.
+Reach in a direction is the largest distance, in cell widths, of any reached
+cell within \code{halfAngle} degrees of that direction, averaged over events.
 }
 \examples{
 \donttest{

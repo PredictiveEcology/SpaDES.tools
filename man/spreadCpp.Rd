@@ -39,78 +39,78 @@ spreadCpp(
 \item{landscape}{A \code{SpatRaster}; only its geometry (number of columns and
 cells) is used.}
 
-\item{loci}{Integer vector of starting cell indices, one per fire.}
+\item{loci}{Integer vector of starting cell indices, one per event.}
 
 \item{spreadProb}{Numeric of length 1 or \code{terra::ncell(landscape)}, or a
 \code{SpatRaster} or \code{RasterLayer} congruent with \code{landscape}: the probability
 that a cell is spread to.}
 
 \item{maxSize}{Numeric of length 1 or \code{length(loci)}: the largest number of
-cells each fire may reach. \code{Inf} (the default) means no limit.}
+cells each event may reach. \code{Inf} (the default) means no limit.}
 
 \item{directions}{4 or 8. Default 8.}
 
 \item{iterations}{Maximum number of generations. Default \code{Inf}.}
 
-\item{minSize}{Numeric of length 1 or \code{length(loci)}: a size each fire reaches
-before the normal generation rule applies. While a fire has fewer than
-\code{minSize} cells, all of its burning cells stay active from one generation to
+\item{minSize}{Numeric of length 1 or \code{length(loci)}: a size each event reaches
+before the normal generation rule applies. While an event has fewer than
+\code{minSize} cells, all of its active cells stay active from one generation to
 the next (persistence) and draw again, with the same \code{spreadProb}, against
-their still-unburned neighbours, so the fire grows into a patch shaped by
+their still-unreached neighbours, so the event grows into a patch shaped by
 \code{spreadProb} rather than dying out early. The generation that reaches
 \code{minSize} stops there, exactly. The next generation spreads from every cell
-of the patch that still has an unburned, burnable neighbour (its perimeter),
+of the patch that still has an unreached, reachable neighbour (its perimeter),
 not only from the cells that caught last; after that only the cells that
-caught in the last generation spread, as usual. A fire under \code{minSize} with no unburned
+caught in the last generation spread, as usual. An event under \code{minSize} with no unreached
 neighbour whose \code{spreadProb} is above 0 (and not \code{NA}) stops where it is, and
 so does one that catches nothing for 1000 generations in a row, with a warning:
 a very low \code{spreadProb} makes \code{minSize} unlikely. Must not exceed \code{maxSize}.
 The default, 0, is the behaviour without it, with the same random draws. Used to start every escaped fire at
 the escape size, e.g. \code{minSize = 9} cells for 50 ha at 5.76-ha cells.}
 
-\item{jumpTries}{Integer, default 0 (off). Only for a fire that is still under
-\code{minSize} and stuck -- none of its burning cells has an unburned neighbour
+\item{jumpTries}{Integer, default 0 (off). Only for an event that is still under
+\code{minSize} and stuck -- none of its active cells has an unreached neighbour
 with \code{spreadProb} above 0, or it has caught nothing for 1000 generations --
-up to \code{jumpTries} attempts are made to jump: a random cell of the fire, a
+up to \code{jumpTries} attempts are made to jump: a random cell of the event, a
 distance drawn from an exponential with mean \code{jumpMeanDist}, truncated to
 1.5-20 cells so it clears the adjacent ring, and a uniform direction. A
-target off the landscape, already burned or unburnable is rejected;
+target off the landscape, already reached or unreachable is rejected;
 otherwise it catches with its \code{spreadProb}. The first success joins the
-fire and the fire keeps growing from all its cells. If every attempt fails
-the fire stops where it is. With 0 no extra random draws
-are made. This is a fixed rule for fires trapped in small patches, not a
+event and the event keeps growing from all its cells. If every attempt fails
+the event stops where it is. With 0 no extra random draws
+are made. This is a fixed rule for events trapped in small patches, not a
 fitted spotting process; spotting tied to fire weather is future work.}
 
 \item{jumpMeanDist}{Mean jump distance in cells (see \code{jumpTries}). Default 3.}
 
 \item{minSizeTries}{Integer, default 100. With \code{minSize} above 1, \code{minSize} is
-reached by rejection rather than persistence: each fire spreads normally
-from its one ignition cell, and a fire that dies below \code{minSize} is undone
+reached by rejection rather than persistence: each event spreads normally
+from its one ignition cell, and an event that dies below \code{minSize} is undone
 (its cells freed, its rows dropped) and started again from its ignition cell,
-up to \code{minSizeTries} times. A fire that reaches \code{minSize} is kept and goes on
-uncut, so its size, shape and burning front are those of a fire that got
-there under its own \code{spreadProb} -- a sample from the fires that reach
-\code{minSize}. After \code{minSizeTries} rejections the fire falls back to the
+up to \code{minSizeTries} times. An event that reaches \code{minSize} is kept and goes on
+uncut, so its size, shape and active front are those of an event that got
+there under its own \code{spreadProb} -- a sample from the events that reach
+\code{minSize}. After \code{minSizeTries} rejections the event falls back to the
 persistence rule of \code{minSize} (and \code{jumpTries}) from its ignition cell. The
-expected number of tries per fire is 1 / P(reaching \code{minSize}), so a low
-\code{spreadProb} or a small burnable patch costs more; the result carries an
-attribute \code{"minSizeTries"}, a \code{data.table} with each fire's \code{id}, its
+expected number of tries per event is 1 / P(reaching \code{minSize}), so a low
+\code{spreadProb} or a small reachable patch costs more; the result carries an
+attribute \code{"minSizeTries"}, a \code{data.table} with each event's \code{id}, its
 rejected \code{tries}, and whether it used the \code{fallback}. \code{minSizeTries = 0}
 gives persistence alone (the behaviour before this argument existed, with the
 same random draws). Without \code{minSize} it has no effect.}
 
-\item{stopCells, stopEvent, stopAt}{Optional per-fire stop rule; all \code{NULL}
+\item{stopCells, stopEvent, stopAt}{Optional per-event stop rule; all \code{NULL}
 (the default) leaves the results and the random numbers used exactly as
 without them. \code{stopCells} is a vector of cell indices (indexed like \code{loci}),
-\code{stopEvent} the same length: the fire (an index into \code{loci}, 1-based) each
+\code{stopEvent} the same length: the event (an index into \code{loci}, 1-based) each
 stop cell belongs to, and \code{stopAt} an integer of length 1 or \code{length(loci)}:
-the number of a fire's own stop cells at which it stops. A cell may be a
-stop cell of several fires, and repeated (cell, fire) pairs count once. Only
-a fire's own stop cells count towards its \code{stopAt}, and a fire with no stop
-cells never stops by this rule. The fire stops the moment it burns its
+the number of an event's own stop cells at which it stops. A cell may be a
+stop cell of several events, and repeated (cell, event) pairs count once. Only
+an event's own stop cells count towards its \code{stopAt}, and an event with no stop
+cells never stops by this rule. The event stops the moment it reaches its
 \code{stopAt}-th stop cell, in the middle of a generation, in the same way as at
-\code{maxSize}: the cells already burned stay burned and the other fires carry
-on. It interacts with \code{minSize} and \code{jumpTries} as \code{maxSize} does: a fire
+\code{maxSize}: the cells already reached stay reached and the other events carry
+on. It interacts with \code{minSize} and \code{jumpTries} as \code{maxSize} does: an event
 that has stopped is never pushed on to \code{minSize} or made to jump, and a try
 rejected under \code{minSizeTries} is undone with its count. The ignition cell
 counts if it is a stop cell. Giving \code{stopCells} needs \code{stopEvent} and
@@ -118,15 +118,15 @@ counts if it is a stop cell. Giving \code{stopCells} needs \code{stopEvent} and
 
 \item{link}{\code{NULL} (the default) or the name of a link: \code{"powerLaw"},
 \code{"powerLawSmooth"} or \code{"richards"}. With a link, \code{spreadProb} is a linear predictor (\code{NA} still
-means unburnable), and the probability of a cell is computed from it only
-when a fire reaches the cell, so a large landscape costs only the cells the
-fires probe rather than a full probability vector per call. The starting
-cells (\code{loci}) have probability 1. For the same seed the cells burned are
+means unreachable), and the probability of a cell is computed from it only
+when an event reaches the cell, so a large landscape costs only the cells the
+events probe rather than a full probability vector per call. The starting
+cells (\code{loci}) have probability 1. For the same seed the cells reached are
 exactly those of \verb{spreadProb = <the link applied to every cell>} with
 \code{spreadProb[loci] <- 1}.
 \code{"powerLaw"} is \code{p = max(pc - (pc - floor) * exp(-sign(x) * abs(x / gamma)^shape), 0)}
 with \code{x = spreadProb + linkOffset} (the fireSense spread link). Its \code{floor} is \code{p} at \code{x = 0}; for \code{x < 0} it falls to
-0, so a cell with a low enough linear predictor cannot burn.
+0, so a cell with a low enough linear predictor cannot be reached.
 \code{"powerLawSmooth"} is the same for \code{x >= 0}; for \code{x < 0} it is
 \code{lower + (floor - lower) * exp(-((pc - floor) / (floor - lower)) * abs(x / gamma)^shape)} (\code{floor} if \code{lower == floor}),
 so \code{p} never falls below the lower asymptote \code{lower}.
@@ -138,12 +138,12 @@ for \code{nu = 0}).}
 \code{lower}, \code{nu} and \code{B}), used for every cell, or a
 numeric matrix with one row per landscape cell (\code{terra::ncell(landscape)}) and
 those names as column names, so cells can have different parameters (e.g. several
-ecological land-fire regions). A cell with \code{pc = floor = 0} is unburnable.}
+ecological land-fire regions). A cell with \code{pc = floor = 0} is unreachable.}
 
 \item{linkOffset}{With \code{link}: a number added to the linear predictor of every
 cell, e.g. a year effect. Default 0. Either one number, or one per element of
-\code{loci}: fire \code{i} then uses \code{linkOffset[i]} for every cell it tries to spread into
-(a per-fire random effect).}
+\code{loci}: event \code{i} then uses \code{linkOffset[i]} for every cell it tries to spread into
+(a per-event random effect).}
 
 \item{checkLinkPars}{Logical, default \code{TRUE}: check \code{linkPars} before the spread (no \code{NA}; for
 \code{"powerLawSmooth"} \code{lower} between 0 and \code{floor}; for \code{"richards"} \code{nu} 0 or more and \code{lower} between 0 and \code{pc}),
@@ -152,10 +152,10 @@ checked can give \code{FALSE} to skip it: for a matrix of several million rows t
 Invalid parameters are then not detected.}
 
 \item{persistence}{The probability that a cell that was active in a generation
-stays active for the next, so it tries again to spread into its unburned
+stays active for the next, so it tries again to spread into its unreached
 neighbours (as \code{\link[=spread]{spread()}}'s \code{persistence}). One number, one per landscape cell,
-or a raster congruent with \code{landscape}. A cell stops persisting when its fire is
-full or it has no unburned, burnable neighbour left. A fire under \code{minSize}
+or a raster congruent with \code{landscape}. A cell stops persisting when its event is
+full or it has no unreached, reachable neighbour left. An event under \code{minSize}
 already keeps all its cells active, so it is not applied there. Default 0
 (none), with no extra random draws.}
 
@@ -166,17 +166,17 @@ too.}
 
 \item{spreadState}{The output of an earlier \code{spreadCpp()} call that stopped
 because of \code{iterations}, to continue that spread instead of starting one from
-\code{loci} (give one or the other). The cells already burned keep their fires, the
+\code{loci} (give one or the other). The cells already reached keep their events, the
 active cells spread next, and \code{iterations} counts the generations of this call.
 The output's attribute \code{"spreadCppState"} holds the rest of the state (the
-generation count, each fire's cap and \code{minSize} progress, the order of the
-active cells and of those \code{diagonalCorrection} holds back): with it, one call and the same spread in several calls burn the
+generation count, each event's cap and \code{minSize} progress, the order of the
+active cells and of those \code{diagonalCorrection} holds back): with it, one call and the same spread in several calls reach the
 same cells for the same seed. Without it (most \code{data.table} operations drop it)
 the spread still continues, from the active cells in row order, counting the
-earlier calls as one generation, and a fire under \code{minSize} continues by
-persistence. The fires keep their \code{id}s; arguments given per fire (\code{maxSize},
-\code{minSize}, \code{stopAt}, \code{linkOffset}, and \code{stopEvent}'s fire numbers) follow the
-fires in \code{id} order. A smaller \code{maxSize} or \code{minSize} than before applies; a
+earlier calls as one generation, and an event under \code{minSize} continues by
+persistence. The events keep their \code{id}s; arguments given per event (\code{maxSize},
+\code{minSize}, \code{stopAt}, \code{linkOffset}, and \code{stopEvent}'s event numbers) follow the
+events in \code{id} order. A smaller \code{maxSize} or \code{minSize} than before applies; a
 larger one does not.}
 
 \item{windSpeed, windDir}{Optional wind, each a single number, a numeric of
@@ -203,17 +203,17 @@ bias once and reuse it across many calls, e.g. in a fitting loop.}
 
 \item{diagonalCorrection}{Logical, default \code{FALSE}. With 8 \code{directions}, a
 diagonal neighbour is \code{sqrt(2)} cell widths away but is reached in one
-generation, like an orthogonal one, so fires run ahead along the diagonals
+generation, like an orthogonal one, so events run ahead along the diagonals
 and the lattice adds its own anisotropy (which a fitted wind or slope
 coefficient would partly absorb). With \code{TRUE}, a cell caught diagonally is
 claimed at once but, with probability \code{sqrt(2) - 1}, starts spreading one
 generation late, so its expected arrival is \code{sqrt(2)} generations. Which cells
-can burn is unchanged; the shape is rounder. (Scaling the diagonal
+can be reached is unchanged; the shape is rounder. (Scaling the diagonal
 probability instead does not work: no constant factor is isotropic across
 \code{spreadProb}.) It draws one extra random number per diagonal catch, so
 results differ from \code{FALSE}. See \code{\link[=spreadShapeCheck]{spreadShapeCheck()}} to measure the
 remaining anisotropy, which it roughly halves at moderate to high \code{spreadProb}.
-A fire still below its \code{minSize} without \code{minSizeTries} spreads from all its
+An event still below its \code{minSize} without \code{minSizeTries} spreads from all its
 cells every generation, so its catches are not delayed.}
 }
 \value{
@@ -224,7 +224,7 @@ early, otherwise always \code{FALSE} -- the same shape \code{\link[=spread]{spre
 \code{returnIndices = TRUE}. A spread stopped early also carries the attribute
 \code{"spreadCppState"} (see \code{spreadState}). When \code{minSize} is above 1 and \code{minSizeTries} above 0,
 it also carries an attribute \code{"minSizeTries"}: a \code{data.table} with one row per
-fire (in \code{loci} order) and columns \code{id}, \code{tries} (its rejected attempts) and
+event (in \code{loci} order) and columns \code{id}, \code{tries} (its rejected attempts) and
 \code{fallback} (\code{TRUE} if it ran out of tries and used persistence). The
 attribute is transient: most \code{data.table} operations drop it, e.g. subsetting
 or \code{dt[, .N, by = "id"]}, so read it from the returned object straight away,
@@ -233,27 +233,27 @@ e.g. \code{attr(out, "minSizeTries")}.
 \description{
 A fast, deliberately narrow alternative to \code{\link[=spread]{spread()}} for the common case: a
 per-cell probability of being spread to, one or more starting cells, an
-optional per-fire maximum size, and cell indices back.
+optional per-event maximum size, and cell indices back.
 }
 \section{The rules it follows}{
 
 \itemize{
 \item \strong{Growth happens in generations.} The cells that caught in one generation
-are the only ones that try to spread in the next, so fires grow outwards
-and a fire's extent is tied to how many generations it has had (with
+are the only ones that try to spread in the next, so events grow outwards
+and an event's extent is tied to how many generations it has had (with
 \code{persistence}, a cell may also stay active).
-\item \strong{One draw per (burning cell, unburned neighbour) pair}, compared against
+\item \strong{One draw per (active cell, unreached neighbour) pair}, compared against
 \code{spreadProb} \strong{of the neighbour}, not of the cell doing the spreading. A
-cell with \code{k} burning neighbours therefore catches with probability
+cell with \code{k} active neighbours therefore catches with probability
 \code{1 - (1 - p)^k} in that generation, exactly as in \code{\link[=spread]{spread()}}.
-\item \strong{A cell belongs to exactly one fire, and is never spread to twice.} Once
-a cell has caught it is never reconsidered. Burning cells are visited in a
-random order within a generation, so when two fires reach the same cell
+\item \strong{A cell belongs to exactly one event, and is never spread to twice.} Once
+a cell has caught it is never reconsidered. Active cells are visited in a
+random order within a generation, so when two events reach the same cell
 neither is systematically favoured.
-\item \strong{A fire stops at its own \code{maxSize} and never exceeds it.} \code{\link[=spread]{spread()}} adds
+\item \strong{An event stops at its own \code{maxSize} and never exceeds it.} \code{\link[=spread]{spread()}} adds
 a whole generation and then randomly drops the excess; \code{spreadCpp()} stops
 on the boundary, which lands on \code{maxSize} exactly.
-\item \strong{\code{NA} in \code{spreadProb} means unburnable}, as in \code{\link[=spread]{spread()}}.
+\item \strong{\code{NA} in \code{spreadProb} means unreachable}, as in \code{\link[=spread]{spread()}}.
 \item \strong{A spread stopped by \code{iterations} can be continued} by giving its output
 back as \code{spreadState}, as with \code{\link[=spread]{spread()}}; see \code{spreadState}.
 }
@@ -263,14 +263,14 @@ back as \code{spreadState}, as with \code{\link[=spread]{spread()}}; see \code{s
 
 
 \code{spreadCpp()} is deliberately narrow. It covers one case -- a per-cell
-probability of being spread to, one or more ignitions, an optional per-fire
+probability of being spread to, one or more ignitions, an optional per-event
 size cap -- and takes only the arguments listed above. Every other argument
 \code{\link[=spread]{spread()}} accepts is \strong{unsupported, and passing one is an error rather than
 being silently ignored}:
 
 \describe{
-\item{\code{allowOverlap}}{Not supported. Fires never overlap; a cell belongs to
-one fire.}
+\item{\code{allowOverlap}}{Not supported. Events never overlap; a cell belongs to
+one event.}
 \item{\code{returnDistances}, \code{circle}, \code{circleMaxRadius}}{Not supported. No
 distances are computed and spread is not constrained to a disc.}
 \item{\code{asymmetry}, \code{asymmetryAngle}}{Not supported. Use the wind and
@@ -282,9 +282,9 @@ absolute rather than rescaled within a cell's neighbourhood.}
 \item{\code{stopRule}, \code{stopRuleBehavior}}{Not supported. The only stopping
 conditions are \code{maxSize}, \code{iterations}, and having nowhere left to go.}
 \item{\code{exactSizes}}{Not supported, though \code{maxSize} is exact in the sense
-that a fire which reaches its cap stops there.}
+that an event which reaches its cap stops there.}
 \item{\code{mask}}{Not supported. Use \code{NA} (or 0) in \code{spreadProb} to make cells
-unburnable.}
+unreachable.}
 \item{\code{torus}}{Not supported. The landscape does not wrap; spread stops at
 the edges.}
 \item{\code{plot.it}, \code{id}, \code{returnIndices}}{Not supported as options. Nothing
@@ -304,8 +304,8 @@ output. It is reproducible in the ordinary sense: the same seed and the same
 inputs give the same answer.
 
 What the two do agree on is behaviour in aggregate. Over 300 seeds on a
-1.44M-cell landscape the two produce the same total burned area (Wilcoxon
-\code{p = 0.34}) and the same fire-size distribution (Kolmogorov-Smirnov
+1.44M-cell landscape the two produce the same total reached area (Wilcoxon
+\code{p = 0.34}) and the same event-size distribution (Kolmogorov-Smirnov
 \code{p = 0.56}), with quantiles within 7\% of each other from the 10th percentile
 to the 99th.
 }
@@ -313,31 +313,31 @@ to the 99th.
 \section{Performance}{
 
 
-Roughly 2x faster than \code{\link[=spread]{spread()}} across a range of fire regimes: 1.6-2.4x
-over nine scenarios spanning 596 to 188,762 burned cells and landscapes from
+Roughly 2x faster than \code{\link[=spread]{spread()}} across a range of event regimes: 1.6-2.4x
+over nine scenarios spanning 596 to 188,762 reached cells and landscapes from
 0.36M to 9M cells, median 2.1x.
 
 \strong{The ratio understates the benefit on the expensive calls, so judge it in
 seconds.} Across those nine scenarios the speedup RATIO falls slightly as more
-burns (correlation -0.37 with burned cells) while the seconds saved rise
-steeply (correlation +0.95). The scenario with the lowest ratio, 161,701 burned
+is reached (correlation -0.37 with reached cells) while the seconds saved rise
+steeply (correlation +0.95). The scenario with the lowest ratio, 161,701 reached
 cells at 1.58x, saves 0.048 s per call -- 24 times more than the 2.00x scenario
 at the other end, which saves 0.002 s. On real fire-model fits the same holds:
 two landscapes whose ratios differ by 30\% (1.44x and 1.88x) save almost
 identical wall time per objective evaluation (9.5 s and 9.6 s).
 
-\strong{The gain depends on what fraction of the landscape burns, and it can vanish.}
+\strong{The gain depends on what fraction of the landscape is reached, and it can vanish.}
 The per-cell state is allocated once per call and costs the same in both
 implementations, so it is pure overhead that neither avoids; what \code{spreadCpp()}
-makes cheaper is the spreading itself. When almost nothing burns, that
+makes cheaper is the spreading itself. When almost nothing is reached, that
 overhead dominates and there is nothing left to win. Measured on one landscape
-of ~8.4M cells: with 0.13\% of it burned, \code{spreadCpp()} was no faster at all
-(0.95x), where scenarios burning 0.7\% and 4.2\% of their landscapes gave 2.1x
+of ~8.4M cells: with 0.13\% of it reached, \code{spreadCpp()} was no faster at all
+(0.95x), where scenarios reaching 0.7\% and 4.2\% of their landscapes gave 2.1x
 and 2.4x.
 
-The same allocation makes cost grow with \code{landscape} size even when the fires
-do not: holding the fires fixed, going from 1.44M to 9M cells costs an extra
-0.035 s per call. So if the fires occupy a small part of a large landscape,
+The same allocation makes cost grow with \code{landscape} size even when the events
+do not: holding the events fixed, going from 1.44M to 9M cells costs an extra
+0.035 s per call. So if the events occupy a small part of a large landscape,
 crop first and map the indices back -- that both speeds up the call and
 restores the advantage. Cropping 1.44M to 300k cells is worth about 30\%.
 }
@@ -345,7 +345,7 @@ restores the advantage. Cropping 1.44M to 300k cells is worth about 30\%.
 \section{Directional bias (wind and slope)}{
 
 
-For a spread from burning cell \code{i} to neighbour \code{j}, \code{qlogis(spreadProb[j])} is
+For a spread from active cell \code{i} to neighbour \code{j}, \code{qlogis(spreadProb[j])} is
 shifted by \verb{b_i . u_ij}, the dot product of a bias vector at \code{i} with the unit
 vector from \code{i} to \code{j}:
 
@@ -357,7 +357,7 @@ in the FBP effective-wind-speed approach, while keeping separate estimable
 coefficients. \code{spreadProb} of 0 or 1 is unchanged, and jumps (\code{jumpTries}) are
 not biased. With no bias the results and the random draws are exactly as
 without these arguments. The bias and \code{diagonalCorrection} need square cells.
-A fire below its \code{minSize} whose remaining neighbours all have a biased
+An event below its \code{minSize} whose remaining neighbours all have a biased
 probability below \code{2^-32} (which practically never catches) counts as stuck.
 }
 

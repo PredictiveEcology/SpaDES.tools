@@ -119,44 +119,44 @@ linkProbCpp <- function(link, x, linkPars) {
 #' @param numCol Integer; number of raster columns.
 #' @param numCell Integer; total number of raster cells.
 #' @param directions Integer; 4 or 8.
-#' @param loci Integer vector of starting cells, one per fire.
+#' @param loci Integer vector of starting cells, one per event.
 #' @param spreadProb Numeric, length 1 or `numCell`; probability of being spread to.
-#' @param maxSize Numeric, length 1 or `length(loci)`; maximum cells per fire.
-#' @param minSize Numeric, length 1 or `length(loci)`; cells each fire reaches
+#' @param maxSize Numeric, length 1 or `length(loci)`; maximum cells per event.
+#' @param minSize Numeric, length 1 or `length(loci)`; cells each event reaches
 #'   with persistence before the normal rule applies (see rule 6). 0 = none.
-#' @param jumpTries Integer; jump attempts for a fire stuck under minSize (rule 7). 0 = none.
+#' @param jumpTries Integer; jump attempts for an event stuck under minSize (rule 7). 0 = none.
 #' @param jumpMeanDist Numeric; mean jump distance in cells (rule 7).
-#' @param minSizeTries Integer; rejections per fire before falling back to persistence (rule 8). 0 = none.
+#' @param minSizeTries Integer; rejections per event before falling back to persistence (rule 8). 0 = none.
 #' @param iterations Integer; maximum number of generations.
 #' @param stopCells Integer vector of stop cells (rule 9); `integer(0)` = none.
-#' @param stopEvent Integer, same length as `stopCells`; the fire (1-based index into `loci`) each stop cell belongs to.
-#' @param stopAt Integer, length `length(loci)`; each fire stops when it has burned this many of its own stop cells.
+#' @param stopEvent Integer, same length as `stopCells`; the event (1-based index into `loci`) each stop cell belongs to.
+#' @param stopAt Integer, length `length(loci)`; each event stops when it has reached this many of its own stop cells.
 #' @param link Integer; 0 (default) means `spreadProb` is the probability. Above 0, `spreadProb` is a
 #'   linear predictor and `link` the link that turns it into a probability, per cell reached (rule 10):
 #'   1 = power law, 2 = power law with a lower asymptote, 3 = Richards.
 #' @param linkPars Numeric; the link's parameters, in the order of rule 10: either one set
 #'   (length 4, 5 and 4 for links 1, 2 and 3), or one set per cell, column-major (that length times `numCell`).
 #' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
-#'   of every cell a fire probes (fire `i` uses element `i`).
+#'   of every cell an event probes (event `i` uses element `i`).
 #' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
 #' @param persistence Numeric, length 0 (none), 1 or `numCell`; the probability that an
 #'   active cell stays active (rule 11).
 #' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
-#'   `fire` and `cell` (integer, one per burned cell: its fire, 1-based into `loci`, and
+#'   `event` and `cell` (integer, one per reached cell: its event, 1-based into `loci`, and
 #'   cell), `active` (integer; the active cells, in order), `iterations` (generations
-#'   already run), and, per fire or of length 0, `cap`, `floor`, `tries`, `rejecting`,
+#'   already run), and, per event or of length 0, `cap`, `floor`, `tries`, `rejecting`,
 #'   `fallback`, and optionally `stuck`, `idle` and `late` (integer; cells caught diagonally
-#'   that start spreading a generation late, rule 15, in order). `loci` then holds each fire's ignition cell.
+#'   that start spreading a generation late, rule 15, in order). `loci` then holds each event's ignition cell.
 #' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.
 #' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 15).
 #'
 #' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
-#'   fire, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
+#'   event, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
 #'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
-#'   `actCells`, `iterations`, per fire `cap`, `floor`, `rejecting` and `stuck` (the
-#'   target of a fire rule 6 stopped, which a rejected try can restart; 0 if none) and
-#'   `idle` (generations in a row a fire under minSize has caught nothing), and `late`
-#'   (rule 15). Also `capped`: how many fires rule 6 stopped because they caught nothing
+#'   `actCells`, `iterations`, per event `cap`, `floor`, `rejecting` and `stuck` (the
+#'   target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
+#'   `idle` (generations in a row an event under minSize has caught nothing), and `late`
+#'   (rule 15). Also `capped`: how many events rule 6 stopped because they caught nothing
 #'   for 1000 generations.
 #' @keywords internal
 #' @rdname spreadCppEngine

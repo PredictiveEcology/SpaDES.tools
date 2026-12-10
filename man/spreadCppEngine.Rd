@@ -49,31 +49,31 @@ linear predictor and \code{link} the link that turns it into a probability, per 
 
 \item{directions}{Integer; 4 or 8.}
 
-\item{loci}{Integer vector of starting cells, one per fire.}
+\item{loci}{Integer vector of starting cells, one per event.}
 
 \item{spreadProb}{Numeric, length 1 or \code{numCell}; probability of being spread to.}
 
-\item{maxSize}{Numeric, length 1 or \code{length(loci)}; maximum cells per fire.}
+\item{maxSize}{Numeric, length 1 or \code{length(loci)}; maximum cells per event.}
 
-\item{minSize}{Numeric, length 1 or \code{length(loci)}; cells each fire reaches
+\item{minSize}{Numeric, length 1 or \code{length(loci)}; cells each event reaches
 with persistence before the normal rule applies (see rule 6). 0 = none.}
 
 \item{iterations}{Integer; maximum number of generations.}
 
-\item{jumpTries}{Integer; jump attempts for a fire stuck under minSize (rule 7). 0 = none.}
+\item{jumpTries}{Integer; jump attempts for an event stuck under minSize (rule 7). 0 = none.}
 
 \item{jumpMeanDist}{Numeric; mean jump distance in cells (rule 7).}
 
-\item{minSizeTries}{Integer; rejections per fire before falling back to persistence (rule 8). 0 = none.}
+\item{minSizeTries}{Integer; rejections per event before falling back to persistence (rule 8). 0 = none.}
 
 \item{stopCells}{Integer vector of stop cells (rule 9); \code{integer(0)} = none.}
 
-\item{stopEvent}{Integer, same length as \code{stopCells}; the fire (1-based index into \code{loci}) each stop cell belongs to.}
+\item{stopEvent}{Integer, same length as \code{stopCells}; the event (1-based index into \code{loci}) each stop cell belongs to.}
 
-\item{stopAt}{Integer, length \code{length(loci)}; each fire stops when it has burned this many of its own stop cells.}
+\item{stopAt}{Integer, length \code{length(loci)}; each event stops when it has reached this many of its own stop cells.}
 
 \item{linkOffset}{Numeric, length 1 or one per starting cell; added to the linear predictor
-of every cell a fire probes (fire \code{i} uses element \code{i}).}
+of every cell an event probes (event \code{i} uses element \code{i}).}
 
 \item{checkPars}{Logical; \code{TRUE} (default) checks \code{linkPars} (no \code{NA}; \code{lower}, \code{nu} and \code{pc} or \code{floor} in range) before the spread.}
 
@@ -81,11 +81,11 @@ of every cell a fire probes (fire \code{i} uses element \code{i}).}
 active cell stays active (rule 11).}
 
 \item{resume}{\code{NULL} for a new spread; otherwise the spread to continue (rule 13):
-\code{fire} and \code{cell} (integer, one per burned cell: its fire, 1-based into \code{loci}, and
+\code{event} and \code{cell} (integer, one per reached cell: its event, 1-based into \code{loci}, and
 cell), \code{active} (integer; the active cells, in order), \code{iterations} (generations
-already run), and, per fire or of length 0, \code{cap}, \code{floor}, \code{tries}, \code{rejecting},
+already run), and, per event or of length 0, \code{cap}, \code{floor}, \code{tries}, \code{rejecting},
 \code{fallback}, and optionally \code{stuck}, \code{idle} and \code{late} (integer; cells caught diagonally
-that start spreading a generation late, rule 15, in order). \code{loci} then holds each fire's ignition cell.}
+that start spreading a generation late, rule 15, in order). \code{loci} then holds each event's ignition cell.}
 
 \item{biasX, biasY}{Numeric, length 1 or \code{numCell}: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.}
 
@@ -95,12 +95,12 @@ that start spreading a generation late, rule 15, in order). \code{loci} then hol
 Numeric, the probability of each \code{x}.
 
 A list of three integer vectors: \code{id}, \code{initialLocus}, \code{indices}; and, per
-fire, \code{tries} (rejected attempts, rule 8) and \code{fallback} (1 if it fell back to rules 6-7).
+event, \code{tries} (rejected attempts, rule 8) and \code{fallback} (1 if it fell back to rules 6-7).
 Also \code{active} (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
-\code{actCells}, \code{iterations}, per fire \code{cap}, \code{floor}, \code{rejecting} and \code{stuck} (the
-target of a fire rule 6 stopped, which a rejected try can restart; 0 if none) and
-\code{idle} (generations in a row a fire under minSize has caught nothing), and \code{late}
-(rule 15). Also \code{capped}: how many fires rule 6 stopped because they caught nothing
+\code{actCells}, \code{iterations}, per event \code{cap}, \code{floor}, \code{rejecting} and \code{stuck} (the
+target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
+\code{idle} (generations in a row an event under minSize has caught nothing), and \code{late}
+(rule 15). Also \code{capped}: how many events rule 6 stopped because they caught nothing
 for 1000 generations.
 }
 \description{
