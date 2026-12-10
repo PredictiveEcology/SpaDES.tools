@@ -590,7 +590,15 @@ test_that("spreadCpp: a spread continued one generation per call equals one call
     link = list(spreadProb = spv * 4 - 1, link = "powerLaw",
                 linkPars = c(pc = 0.4, gamma = 1, floor = 0.15, shape = 1)),
     together = list(spreadProb = 0.15, persistence = 0.3, spreadProbLater = 0.22,
-                    maxSize = c(50, 200, 90), minSize = 10, minSizeTries = 3L)
+                    maxSize = c(50, 200, 90), minSize = 10, minSizeTries = 3L),
+    wind = list(spreadProb = 0.25, windSpeed = 10, windDir = 225, windCoef = 0.15),
+    diagonal = list(spreadProb = 0.3, diagonalCorrection = TRUE),
+    diagonalRejection = list(spreadProb = 0.2, minSize = 20, minSizeTries = 5L, diagonalCorrection = TRUE),
+    windPersistence = list(spreadProb = 0.18, persistence = 0.4, windSpeed = 10, windDir = 0,
+                           windCoef = 0.2, diagonalCorrection = TRUE),
+    windRejection = list(spreadProb = 0.15, persistence = 0.3, maxSize = c(50, 200, 90), minSize = 25,
+                         minSizeTries = 3L, windSpeed = 10, windDir = 90, windCoef = 0.3,
+                         diagonalCorrection = TRUE)
   )
   for (nm in names(cases)) {
     for (s in 1:4) {
@@ -602,6 +610,16 @@ test_that("spreadCpp: a spread continued one generation per call equals one call
       expect_false(any(steps$active), info = paste(nm, s))
     }
   }
+})
+
+test_that("spreadCpp: persistence with a bias stops when the only fuel left cannot catch", {
+  testInit(c("terra", "data.table"))
+  ## one row: cell 10's west neighbour has a biased probability far below 2^-32, so it is not fuel
+  ras <- terra::rast(terra::ext(0, 20, 0, 1), resolution = 1, vals = 0)
+  out <- withr::with_seed(1, spreadCpp(ras, 10L, 0.5, persistence = 1, biasX = 60, biasY = 0,
+                                       directions = 4L, iterations = 1000))
+  expect_false(any(out$active))
+  expect_setequal(out$indices, 10:20)
 })
 
 test_that("spreadCpp: a fire that rule 6 stopped still resumes after a rejected try, across calls (#161)", {

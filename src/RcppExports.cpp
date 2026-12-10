@@ -87,8 +87,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // spreadCppEngine
-List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt, int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars, NumericVector persistence, SEXP resume);
-RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP, SEXP linkSEXP, SEXP linkParsSEXP, SEXP linkOffsetSEXP, SEXP checkParsSEXP, SEXP persistenceSEXP, SEXP resumeSEXP) {
+List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt, int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars, NumericVector persistence, SEXP resume, NumericVector biasX, NumericVector biasY, bool diagonalCorrection);
+RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP, SEXP linkSEXP, SEXP linkParsSEXP, SEXP linkOffsetSEXP, SEXP checkParsSEXP, SEXP persistenceSEXP, SEXP resumeSEXP, SEXP biasXSEXP, SEXP biasYSEXP, SEXP diagonalCorrectionSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -112,7 +112,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type checkPars(checkParsSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type persistence(persistenceSEXP);
     Rcpp::traits::input_parameter< SEXP >::type resume(resumeSEXP);
-    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume));
+    Rcpp::traits::input_parameter< NumericVector >::type biasX(biasXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type biasY(biasYSEXP);
+    Rcpp::traits::input_parameter< bool >::type diagonalCorrection(diagonalCorrectionSEXP);
+    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -124,7 +127,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_SpaDES_tools_allInRange01", (DL_FUNC) &_SpaDES_tools_allInRange01, 1},
     {"_SpaDES_tools_runifC", (DL_FUNC) &_SpaDES_tools_runifC, 1},
     {"_SpaDES_tools_linkProbCpp", (DL_FUNC) &_SpaDES_tools_linkProbCpp, 3},
-    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 20},
+    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 23},
     {NULL, NULL, 0}
 };
 
