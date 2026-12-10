@@ -4,40 +4,40 @@ utils::globalVariables(c("id"))
 #'
 #' A fast, deliberately narrow alternative to [spread()] for the common case: a
 #' per-cell probability of being spread to, one or more starting cells, an
-#' optional per-fire maximum size, and cell indices back.
+#' optional per-event maximum size, and cell indices back.
 #'
 #' @section The rules it follows:
 #'
 #' * **Growth happens in generations.** The cells that caught in one generation
-#'   are the only ones that try to spread in the next, so fires grow outwards
-#'   and a fire's extent is tied to how many generations it has had (with
+#'   are the only ones that try to spread in the next, so events grow outwards
+#'   and an event's extent is tied to how many generations it has had (with
 #'   `persistence`, a cell may also stay active).
-#' * **One draw per (burning cell, unburned neighbour) pair**, compared against
+#' * **One draw per (active cell, unreached neighbour) pair**, compared against
 #'   `spreadProb` **of the neighbour**, not of the cell doing the spreading. A
-#'   cell with `k` burning neighbours therefore catches with probability
+#'   cell with `k` active neighbours therefore catches with probability
 #'   `1 - (1 - p)^k` in that generation, exactly as in [spread()].
-#' * **A cell belongs to exactly one fire, and is never spread to twice.** Once
-#'   a cell has caught it is never reconsidered. Burning cells are visited in a
-#'   random order within a generation, so when two fires reach the same cell
+#' * **A cell belongs to exactly one event, and is never spread to twice.** Once
+#'   a cell has caught it is never reconsidered. Active cells are visited in a
+#'   random order within a generation, so when two events reach the same cell
 #'   neither is systematically favoured.
-#' * **A fire stops at its own `maxSize` and never exceeds it.** [spread()] adds
+#' * **An event stops at its own `maxSize` and never exceeds it.** [spread()] adds
 #'   a whole generation and then randomly drops the excess; `spreadCpp()` stops
 #'   on the boundary, which lands on `maxSize` exactly.
-#' * **`NA` in `spreadProb` means unburnable**, as in [spread()].
+#' * **`NA` in `spreadProb` means unreachable**, as in [spread()].
 #' * **A spread stopped by `iterations` can be continued** by giving its output
 #'   back as `spreadState`, as with [spread()]; see `spreadState`.
 #'
 #' @section Limitations:
 #'
 #' `spreadCpp()` is deliberately narrow. It covers one case -- a per-cell
-#' probability of being spread to, one or more ignitions, an optional per-fire
+#' probability of being spread to, one or more ignitions, an optional per-event
 #' size cap -- and takes only the arguments listed above. Every other argument
 #' [spread()] accepts is **unsupported, and passing one is an error rather than
 #' being silently ignored**:
 #'
 #' \describe{
-#'   \item{`allowOverlap`}{Not supported. Fires never overlap; a cell belongs to
-#'     one fire.}
+#'   \item{`allowOverlap`}{Not supported. Events never overlap; a cell belongs to
+#'     one event.}
 #'   \item{`returnDistances`, `circle`, `circleMaxRadius`}{Not supported. No
 #'     distances are computed and spread is not constrained to a disc.}
 #'   \item{`asymmetry`, `asymmetryAngle`}{Not supported. Use the wind and
@@ -49,9 +49,9 @@ utils::globalVariables(c("id"))
 #'   \item{`stopRule`, `stopRuleBehavior`}{Not supported. The only stopping
 #'     conditions are `maxSize`, `iterations`, and having nowhere left to go.}
 #'   \item{`exactSizes`}{Not supported, though `maxSize` is exact in the sense
-#'     that a fire which reaches its cap stops there.}
+#'     that an event which reaches its cap stops there.}
 #'   \item{`mask`}{Not supported. Use `NA` (or 0) in `spreadProb` to make cells
-#'     unburnable.}
+#'     unreachable.}
 #'   \item{`torus`}{Not supported. The landscape does not wrap; spread stops at
 #'     the edges.}
 #'   \item{`plot.it`, `id`, `returnIndices`}{Not supported as options. Nothing
@@ -69,121 +69,121 @@ utils::globalVariables(c("id"))
 #' inputs give the same answer.
 #'
 #' What the two do agree on is behaviour in aggregate. Over 300 seeds on a
-#' 1.44M-cell landscape the two produce the same total burned area (Wilcoxon
-#' `p = 0.34`) and the same fire-size distribution (Kolmogorov-Smirnov
+#' 1.44M-cell landscape the two produce the same total reached area (Wilcoxon
+#' `p = 0.34`) and the same event-size distribution (Kolmogorov-Smirnov
 #' `p = 0.56`), with quantiles within 7% of each other from the 10th percentile
 #' to the 99th.
 #'
 #' @section Performance:
 #'
-#' Roughly 2x faster than [spread()] across a range of fire regimes: 1.6-2.4x
-#' over nine scenarios spanning 596 to 188,762 burned cells and landscapes from
+#' Roughly 2x faster than [spread()] across a range of event regimes: 1.6-2.4x
+#' over nine scenarios spanning 596 to 188,762 reached cells and landscapes from
 #' 0.36M to 9M cells, median 2.1x.
 #'
 #' **The ratio understates the benefit on the expensive calls, so judge it in
 #' seconds.** Across those nine scenarios the speedup RATIO falls slightly as more
-#' burns (correlation -0.37 with burned cells) while the seconds saved rise
-#' steeply (correlation +0.95). The scenario with the lowest ratio, 161,701 burned
+#' is reached (correlation -0.37 with reached cells) while the seconds saved rise
+#' steeply (correlation +0.95). The scenario with the lowest ratio, 161,701 reached
 #' cells at 1.58x, saves 0.048 s per call -- 24 times more than the 2.00x scenario
 #' at the other end, which saves 0.002 s. On real fire-model fits the same holds:
 #' two landscapes whose ratios differ by 30% (1.44x and 1.88x) save almost
 #' identical wall time per objective evaluation (9.5 s and 9.6 s).
 #'
-#' **The gain depends on what fraction of the landscape burns, and it can vanish.**
+#' **The gain depends on what fraction of the landscape is reached, and it can vanish.**
 #' The per-cell state is allocated once per call and costs the same in both
 #' implementations, so it is pure overhead that neither avoids; what `spreadCpp()`
-#' makes cheaper is the spreading itself. When almost nothing burns, that
+#' makes cheaper is the spreading itself. When almost nothing is reached, that
 #' overhead dominates and there is nothing left to win. Measured on one landscape
-#' of ~8.4M cells: with 0.13% of it burned, `spreadCpp()` was no faster at all
-#' (0.95x), where scenarios burning 0.7% and 4.2% of their landscapes gave 2.1x
+#' of ~8.4M cells: with 0.13% of it reached, `spreadCpp()` was no faster at all
+#' (0.95x), where scenarios reaching 0.7% and 4.2% of their landscapes gave 2.1x
 #' and 2.4x.
 #'
-#' The same allocation makes cost grow with `landscape` size even when the fires
-#' do not: holding the fires fixed, going from 1.44M to 9M cells costs an extra
-#' 0.035 s per call. So if the fires occupy a small part of a large landscape,
+#' The same allocation makes cost grow with `landscape` size even when the events
+#' do not: holding the events fixed, going from 1.44M to 9M cells costs an extra
+#' 0.035 s per call. So if the events occupy a small part of a large landscape,
 #' crop first and map the indices back -- that both speeds up the call and
 #' restores the advantage. Cropping 1.44M to 300k cells is worth about 30%.
 #'
 #' @param landscape A `SpatRaster`; only its geometry (number of columns and
 #'   cells) is used.
-#' @param loci Integer vector of starting cell indices, one per fire.
+#' @param loci Integer vector of starting cell indices, one per event.
 #' @param spreadProb Numeric of length 1 or `terra::ncell(landscape)`, or a
 #'   `SpatRaster` or `RasterLayer` congruent with `landscape`: the probability
 #'   that a cell is spread to.
 #' @param maxSize Numeric of length 1 or `length(loci)`: the largest number of
-#'   cells each fire may reach. `Inf` (the default) means no limit.
+#'   cells each event may reach. `Inf` (the default) means no limit.
 #' @param directions 4 or 8. Default 8.
 #' @param iterations Maximum number of generations. Default `Inf`.
-#' @param minSize Numeric of length 1 or `length(loci)`: a size each fire reaches
-#'   before the normal generation rule applies. While a fire has fewer than
-#'   `minSize` cells, all of its burning cells stay active from one generation to
+#' @param minSize Numeric of length 1 or `length(loci)`: a size each event reaches
+#'   before the normal generation rule applies. While an event has fewer than
+#'   `minSize` cells, all of its active cells stay active from one generation to
 #'   the next (persistence) and draw again, with the same `spreadProb`, against
-#'   their still-unburned neighbours, so the fire grows into a patch shaped by
+#'   their still-unreached neighbours, so the event grows into a patch shaped by
 #'   `spreadProb` rather than dying out early. The generation that reaches
 #'   `minSize` stops there, exactly. The next generation spreads from every cell
-#'   of the patch that still has an unburned, burnable neighbour (its perimeter),
+#'   of the patch that still has an unreached, reachable neighbour (its perimeter),
 #'   not only from the cells that caught last; after that only the cells that
-#'   caught in the last generation spread, as usual. A fire under `minSize` with no unburned
+#'   caught in the last generation spread, as usual. An event under `minSize` with no unreached
 #'   neighbour whose `spreadProb` is above 0 (and not `NA`) stops where it is, and
 #'   so does one that catches nothing for 1000 generations in a row, with a warning:
 #'   a very low `spreadProb` makes `minSize` unlikely. Must not exceed `maxSize`.
 #'   The default, 0, is the behaviour without it, with the same random draws. Used to start every escaped fire at
 #'   the escape size, e.g. `minSize = 9` cells for 50 ha at 5.76-ha cells.
-#' @param jumpTries Integer, default 0 (off). Only for a fire that is still under
-#'   `minSize` and stuck -- none of its burning cells has an unburned neighbour
+#' @param jumpTries Integer, default 0 (off). Only for an event that is still under
+#'   `minSize` and stuck -- none of its active cells has an unreached neighbour
 #'   with `spreadProb` above 0, or it has caught nothing for 1000 generations --
-#'   up to `jumpTries` attempts are made to jump: a random cell of the fire, a
+#'   up to `jumpTries` attempts are made to jump: a random cell of the event, a
 #'   distance drawn from an exponential with mean `jumpMeanDist`, truncated to
 #'   1.5-20 cells so it clears the adjacent ring, and a uniform direction. A
-#'   target off the landscape, already burned or unburnable is rejected;
+#'   target off the landscape, already reached or unreachable is rejected;
 #'   otherwise it catches with its `spreadProb`. The first success joins the
-#'   fire and the fire keeps growing from all its cells. If every attempt fails
-#'   the fire stops where it is. With 0 no extra random draws
-#'   are made. This is a fixed rule for fires trapped in small patches, not a
+#'   event and the event keeps growing from all its cells. If every attempt fails
+#'   the event stops where it is. With 0 no extra random draws
+#'   are made. This is a fixed rule for events trapped in small patches, not a
 #'   fitted spotting process; spotting tied to fire weather is future work.
 #' @param jumpMeanDist Mean jump distance in cells (see `jumpTries`). Default 3.
 #' @param minSizeTries Integer, default 100. With `minSize` above 1, `minSize` is
-#'   reached by rejection rather than persistence: each fire spreads normally
-#'   from its one ignition cell, and a fire that dies below `minSize` is undone
+#'   reached by rejection rather than persistence: each event spreads normally
+#'   from its one ignition cell, and an event that dies below `minSize` is undone
 #'   (its cells freed, its rows dropped) and started again from its ignition cell,
-#'   up to `minSizeTries` times. A fire that reaches `minSize` is kept and goes on
-#'   uncut, so its size, shape and burning front are those of a fire that got
-#'   there under its own `spreadProb` -- a sample from the fires that reach
-#'   `minSize`. After `minSizeTries` rejections the fire falls back to the
+#'   up to `minSizeTries` times. An event that reaches `minSize` is kept and goes on
+#'   uncut, so its size, shape and active front are those of an event that got
+#'   there under its own `spreadProb` -- a sample from the events that reach
+#'   `minSize`. After `minSizeTries` rejections the event falls back to the
 #'   persistence rule of `minSize` (and `jumpTries`) from its ignition cell. The
-#'   expected number of tries per fire is 1 / P(reaching `minSize`), so a low
-#'   `spreadProb` or a small burnable patch costs more; the result carries an
-#'   attribute `"minSizeTries"`, a `data.table` with each fire's `id`, its
+#'   expected number of tries per event is 1 / P(reaching `minSize`), so a low
+#'   `spreadProb` or a small reachable patch costs more; the result carries an
+#'   attribute `"minSizeTries"`, a `data.table` with each event's `id`, its
 #'   rejected `tries`, and whether it used the `fallback`. `minSizeTries = 0`
 #'   gives persistence alone (the behaviour before this argument existed, with the
 #'   same random draws). Without `minSize` it has no effect.
-#' @param stopCells,stopEvent,stopAt Optional per-fire stop rule; all `NULL`
+#' @param stopCells,stopEvent,stopAt Optional per-event stop rule; all `NULL`
 #'   (the default) leaves the results and the random numbers used exactly as
 #'   without them. `stopCells` is a vector of cell indices (indexed like `loci`),
-#'   `stopEvent` the same length: the fire (an index into `loci`, 1-based) each
+#'   `stopEvent` the same length: the event (an index into `loci`, 1-based) each
 #'   stop cell belongs to, and `stopAt` an integer of length 1 or `length(loci)`:
-#'   the number of a fire's own stop cells at which it stops. A cell may be a
-#'   stop cell of several fires, and repeated (cell, fire) pairs count once. Only
-#'   a fire's own stop cells count towards its `stopAt`, and a fire with no stop
-#'   cells never stops by this rule. The fire stops the moment it burns its
+#'   the number of an event's own stop cells at which it stops. A cell may be a
+#'   stop cell of several events, and repeated (cell, event) pairs count once. Only
+#'   an event's own stop cells count towards its `stopAt`, and an event with no stop
+#'   cells never stops by this rule. The event stops the moment it reaches its
 #'   `stopAt`-th stop cell, in the middle of a generation, in the same way as at
-#'   `maxSize`: the cells already burned stay burned and the other fires carry
-#'   on. It interacts with `minSize` and `jumpTries` as `maxSize` does: a fire
+#'   `maxSize`: the cells already reached stay reached and the other events carry
+#'   on. It interacts with `minSize` and `jumpTries` as `maxSize` does: an event
 #'   that has stopped is never pushed on to `minSize` or made to jump, and a try
 #'   rejected under `minSizeTries` is undone with its count. The ignition cell
 #'   counts if it is a stop cell. Giving `stopCells` needs `stopEvent` and
 #'   `stopAt`.
 #' @param link `NULL` (the default) or the name of a link: `"powerLaw"`,
 #'   `"powerLawSmooth"` or `"richards"`. With a link, `spreadProb` is a linear predictor (`NA` still
-#'   means unburnable), and the probability of a cell is computed from it only
-#'   when a fire reaches the cell, so a large landscape costs only the cells the
-#'   fires probe rather than a full probability vector per call. The starting
-#'   cells (`loci`) have probability 1. For the same seed the cells burned are
+#'   means unreachable), and the probability of a cell is computed from it only
+#'   when an event reaches the cell, so a large landscape costs only the cells the
+#'   events probe rather than a full probability vector per call. The starting
+#'   cells (`loci`) have probability 1. For the same seed the cells reached are
 #'   exactly those of `spreadProb = <the link applied to every cell>` with
 #'   `spreadProb[loci] <- 1`.
 #'   `"powerLaw"` is `p = max(pc - (pc - floor) * exp(-sign(x) * abs(x / gamma)^shape), 0)`
 #'   with `x = spreadProb + linkOffset` (the fireSense spread link). Its `floor` is `p` at `x = 0`; for `x < 0` it falls to
-#'   0, so a cell with a low enough linear predictor cannot burn.
+#'   0, so a cell with a low enough linear predictor cannot be reached.
 #'   `"powerLawSmooth"` is the same for `x >= 0`; for `x < 0` it is
 #'   `lower + (floor - lower) * exp(-((pc - floor) / (floor - lower)) * abs(x / gamma)^shape)` (`floor` if `lower == floor`),
 #'   so `p` never falls below the lower asymptote `lower`.
@@ -194,21 +194,21 @@ utils::globalVariables(c("id"))
 #'   `lower`, `nu` and `B`), used for every cell, or a
 #'   numeric matrix with one row per landscape cell (`terra::ncell(landscape)`) and
 #'   those names as column names, so cells can have different parameters (e.g. several
-#'   ecological land-fire regions). A cell with `pc = floor = 0` is unburnable.
+#'   ecological land-fire regions). A cell with `pc = floor = 0` is unreachable.
 #' @param linkOffset With `link`: a number added to the linear predictor of every
 #'   cell, e.g. a year effect. Default 0. Either one number, or one per element of
-#'   `loci`: fire `i` then uses `linkOffset[i]` for every cell it tries to spread into
-#'   (a per-fire random effect).
+#'   `loci`: event `i` then uses `linkOffset[i]` for every cell it tries to spread into
+#'   (a per-event random effect).
 #' @param checkLinkPars Logical, default `TRUE`: check `linkPars` before the spread (no `NA`; for
 #'   `"powerLawSmooth"` `lower` between 0 and `floor`; for `"richards"` `nu` 0 or more and `lower` between 0 and `pc`),
 #'   one pass over every row of a matrix. A caller that calls `spreadCpp()` many times with one matrix it has already
 #'   checked can give `FALSE` to skip it: for a matrix of several million rows the pass costs about as much as the spread.
 #'   Invalid parameters are then not detected.
 #' @param persistence The probability that a cell that was active in a generation
-#'   stays active for the next, so it tries again to spread into its unburned
+#'   stays active for the next, so it tries again to spread into its unreached
 #'   neighbours (as [spread()]'s `persistence`). One number, one per landscape cell,
-#'   or a raster congruent with `landscape`. A cell stops persisting when its fire is
-#'   full or it has no unburned, burnable neighbour left. A fire under `minSize`
+#'   or a raster congruent with `landscape`. A cell stops persisting when its event is
+#'   full or it has no unreached, reachable neighbour left. An event under `minSize`
 #'   already keeps all its cells active, so it is not applied there. Default 0
 #'   (none), with no extra random draws.
 #' @param spreadProbLater Like `spreadProb`, used from the second generation on
@@ -217,17 +217,17 @@ utils::globalVariables(c("id"))
 #'   too.
 #' @param spreadState The output of an earlier `spreadCpp()` call that stopped
 #'   because of `iterations`, to continue that spread instead of starting one from
-#'   `loci` (give one or the other). The cells already burned keep their fires, the
+#'   `loci` (give one or the other). The cells already reached keep their events, the
 #'   active cells spread next, and `iterations` counts the generations of this call.
 #'   The output's attribute `"spreadCppState"` holds the rest of the state (the
-#'   generation count, each fire's cap and `minSize` progress, the order of the
-#'   active cells and of those `diagonalCorrection` holds back): with it, one call and the same spread in several calls burn the
+#'   generation count, each event's cap and `minSize` progress, the order of the
+#'   active cells and of those `diagonalCorrection` holds back): with it, one call and the same spread in several calls reach the
 #'   same cells for the same seed. Without it (most `data.table` operations drop it)
 #'   the spread still continues, from the active cells in row order, counting the
-#'   earlier calls as one generation, and a fire under `minSize` continues by
-#'   persistence. The fires keep their `id`s; arguments given per fire (`maxSize`,
-#'   `minSize`, `stopAt`, `linkOffset`, and `stopEvent`'s fire numbers) follow the
-#'   fires in `id` order. A smaller `maxSize` or `minSize` than before applies; a
+#'   earlier calls as one generation, and an event under `minSize` continues by
+#'   persistence. The events keep their `id`s; arguments given per event (`maxSize`,
+#'   `minSize`, `stopAt`, `linkOffset`, and `stopEvent`'s event numbers) follow the
+#'   events in `id` order. A smaller `maxSize` or `minSize` than before applies; a
 #'   larger one does not.
 #' @param windSpeed,windDir Optional wind, each a single number, a numeric of
 #'   length `terra::ncell(landscape)`, or a congruent `SpatRaster`. `windDir` is
@@ -248,22 +248,22 @@ utils::globalVariables(c("id"))
 #'   bias once and reuse it across many calls, e.g. in a fitting loop.
 #' @param diagonalCorrection Logical, default `FALSE`. With 8 `directions`, a
 #'   diagonal neighbour is `sqrt(2)` cell widths away but is reached in one
-#'   generation, like an orthogonal one, so fires run ahead along the diagonals
+#'   generation, like an orthogonal one, so events run ahead along the diagonals
 #'   and the lattice adds its own anisotropy (which a fitted wind or slope
 #'   coefficient would partly absorb). With `TRUE`, a cell caught diagonally is
 #'   claimed at once but, with probability `sqrt(2) - 1`, starts spreading one
 #'   generation late, so its expected arrival is `sqrt(2)` generations. Which cells
-#'   can burn is unchanged; the shape is rounder. (Scaling the diagonal
+#'   can be reached is unchanged; the shape is rounder. (Scaling the diagonal
 #'   probability instead does not work: no constant factor is isotropic across
 #'   `spreadProb`.) It draws one extra random number per diagonal catch, so
 #'   results differ from `FALSE`. See [spreadShapeCheck()] to measure the
 #'   remaining anisotropy, which it roughly halves at moderate to high `spreadProb`.
-#'   A fire still below its `minSize` without `minSizeTries` spreads from all its
+#'   An event still below its `minSize` without `minSizeTries` spreads from all its
 #'   cells every generation, so its catches are not delayed.
 #'
 #' @section Directional bias (wind and slope):
 #'
-#' For a spread from burning cell `i` to neighbour `j`, `qlogis(spreadProb[j])` is
+#' For a spread from active cell `i` to neighbour `j`, `qlogis(spreadProb[j])` is
 #' shifted by `b_i . u_ij`, the dot product of a bias vector at `i` with the unit
 #' vector from `i` to `j`:
 #'
@@ -275,7 +275,7 @@ utils::globalVariables(c("id"))
 #' coefficients. `spreadProb` of 0 or 1 is unchanged, and jumps (`jumpTries`) are
 #' not biased. With no bias the results and the random draws are exactly as
 #' without these arguments. The bias and `diagonalCorrection` need square cells.
-#' A fire below its `minSize` whose remaining neighbours all have a biased
+#' An event below its `minSize` whose remaining neighbours all have a biased
 #' probability below `2^-32` (which practically never catches) counts as stuck.
 #'
 #' @return A `data.table` keyed on `id`, with integer columns `id`,
@@ -285,7 +285,7 @@ utils::globalVariables(c("id"))
 #'   `returnIndices = TRUE`. A spread stopped early also carries the attribute
 #'   `"spreadCppState"` (see `spreadState`). When `minSize` is above 1 and `minSizeTries` above 0,
 #'   it also carries an attribute `"minSizeTries"`: a `data.table` with one row per
-#'   fire (in `loci` order) and columns `id`, `tries` (its rejected attempts) and
+#'   event (in `loci` order) and columns `id`, `tries` (its rejected attempts) and
 #'   `fallback` (`TRUE` if it ran out of tries and used persistence). The
 #'   attribute is transient: most `data.table` operations drop it, e.g. subsetting
 #'   or `dt[, .N, by = "id"]`, so read it from the returned object straight away,
@@ -317,10 +317,10 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
   resume <- list()
   if (!is.null(spreadState)) {
     if (!missing(loci) && !is.null(loci))
-      stop("Give `loci` or `spreadState`, not both: a resumed spread continues the fires in `spreadState`.")
+      stop("Give `loci` or `spreadState`, not both: a resumed spread continues the events in `spreadState`.")
     resume <- .spreadCppResume(spreadState)
     loci <- resume$loci
-    fireIds <- resume$ids
+    eventIds <- resume$ids
     resume$loci <- resume$ids <- NULL
   }
   loci <- as.integer(loci)
@@ -445,7 +445,7 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     if ((length(out$actCells) || length(out$late)) && iterations > 1) {
       capped <- out$capped
       out <- engine(spreadProbLater, iterations - 1,
-                    list(fire = out$id, cell = out$indices, active = out$actCells,
+                    list(event = out$id, cell = out$indices, active = out$actCells,
                          iterations = out$iterations, cap = out$cap, floor = out$floor,
                          tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
                          late = out$late, stuck = out$stuck, idle = out$idle))
@@ -453,22 +453,22 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     }
   }
   if (isTRUE(out$capped > 0))
-    warning(out$capped, " fire(s) under `minSize` caught nothing for 1000 generations and stopped there; ",
+    warning(out$capped, " event(s) under `minSize` caught nothing for 1000 generations and stopped there; ",
             "`spreadProb` is probably too low for `minSize` to be likely.", call. = FALSE)
 
-  ids <- if (length(resume)) fireIds[out$id] else out$id
+  ids <- if (length(resume)) eventIds[out$id] else out$id
   dt <- data.table::data.table(id = ids, initialLocus = out$initialLocus,
                                indices = out$indices,
                                active = if (length(out$active)) out$active else FALSE)
   data.table::setkeyv(dt, "id")
   if (length(out$tries))
     data.table::setattr(dt, "minSizeTries",
-                        data.table::data.table(id = if (length(resume)) fireIds else seq_along(loci),
+                        data.table::data.table(id = if (length(resume)) eventIds else seq_along(loci),
                                                tries = out$tries,
                                                fallback = as.logical(out$fallback)))
   if (length(out$actCells) || length(out$late))  # stopped by `iterations`: what a resume needs (rule 13)
     data.table::setattr(dt, "spreadCppState",
-                        list(id = if (length(resume)) fireIds else seq_along(loci),
+                        list(id = if (length(resume)) eventIds else seq_along(loci),
                              initialLocus = loci, iterations = out$iterations,
                              active = out$actCells, cap = out$cap, floor = out$floor,
                              tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
@@ -477,7 +477,7 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
 }
 
 ## spreadCpp(spreadState =): the engine's `resume` list (rule 13 in src/spread_cpp.cpp), plus
-## `loci` (each fire's ignition cell) and `ids` (the fires' ids, sorted; the engine numbers
+## `loci` (each event's ignition cell) and `ids` (the events' ids, sorted; the engine numbers
 ## them 1, 2, ... in this order).
 .spreadCppResume <- function(spreadState) {
   need <- c("id", "initialLocus", "indices", "active")
@@ -485,15 +485,15 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     stop("`spreadState` must be a data.table with columns ", paste(need, collapse = ", "),
          ", e.g. the output of an earlier spreadCpp() or spread() call.")
   ids <- sort(unique(spreadState$id))
-  fire <- match(spreadState$id, ids)
+  event <- match(spreadState$id, ids)
   loci <- spreadState$initialLocus[match(ids, spreadState$id)]
   st <- attr(spreadState, "spreadCppState")
-  ## the state is for these fires and these cells only if nothing was dropped or added
+  ## the state is for these events and these cells only if nothing was dropped or added
   ok <- is.list(st) && identical(as.integer(st$id), as.integer(ids)) &&
     identical(as.integer(st$initialLocus), as.integer(loci)) &&
     setequal(c(st$active, st$late), spreadState$indices[spreadState$active])
   none <- numeric()
-  list(loci = loci, ids = ids, fire = fire, cell = as.integer(spreadState$indices),
+  list(loci = loci, ids = ids, event = event, cell = as.integer(spreadState$indices),
        active = if (ok) as.integer(st$active) else as.integer(spreadState$indices[spreadState$active]),
        iterations = if (ok) as.numeric(st$iterations) else 1,
        cap = if (ok) as.numeric(st$cap) else none, floor = if (ok) as.numeric(st$floor) else none,
@@ -617,26 +617,26 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
   list(x = x, y = y)
 }
 
-#' Measure lattice anisotropy of spreadCpp() fires
+#' Measure lattice anisotropy of spreadCpp() events
 #'
-#' Burns many fires with no wind or slope on a homogeneous landscape, all from
+#' Runs many events with no wind or slope on a homogeneous landscape, all from
 #' the centre, and compares how far they reach along the axes (N, S, E, W) with
 #' how far they reach along the diagonals. An isotropic process gives a ratio
 #' near 1; uncorrected 8-neighbour spread gives a ratio above 1 (diagonals run
 #' ahead). Use it to judge `diagonalCorrection` before relying on fitted wind or
 #' slope coefficients.
 #'
-#' Reach in a direction is the largest distance, in cell widths, of any burned
-#' cell within `halfAngle` degrees of that direction, averaged over fires.
+#' Reach in a direction is the largest distance, in cell widths, of any reached
+#' cell within `halfAngle` degrees of that direction, averaged over events.
 #'
 #' @param spreadProb Probability of spread; near the percolation threshold the
 #'   shapes are rough, well above it they are compact. Try a few values.
 #' @param diagonalCorrection Passed to [spreadCpp()].
-#' @param nFires Number of fires.
-#' @param maxSize Cells per fire; the landscape is sized so fires stay inside it.
+#' @param nEvents Number of events.
+#' @param maxSize Cells per event; the landscape is sized so events stay inside it.
 #' @param halfAngle Half-width of each direction's wedge, in degrees.
 #' @param directions 4 or 8.
-#' @return A one-row `data.frame`: `axisReach`, `diagReach` (mean over fires),
+#' @return A one-row `data.frame`: `axisReach`, `diagReach` (mean over events),
 #'   `ratio` (`diagReach / axisReach`) and its bootstrap 95% interval `lo`, `hi`.
 #' @export
 #' @examples
@@ -648,7 +648,7 @@ spreadBias <- function(landscape, windSpeed = 0, windDir = 0, windCoef = 0,
 #' }
 #' }
 spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
-                             nFires = 100, maxSize = 3000, halfAngle = 10,
+                             nEvents = 100, maxSize = 3000, halfAngle = 10,
                              directions = 8L) {
   if (length(maxSize) != 1L || !is.finite(maxSize) || maxSize < 1)
     stop("`maxSize` must be one finite number, 1 or more: it sets the size of the landscape.")
@@ -672,10 +672,10 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
     }
     c(axis = reach(c(0, 90, 180, 270)), diag = reach(c(45, 135, 225, 315)))
   }
-  res <- vapply(seq_len(nFires), function(i) one(), numeric(2))
+  res <- vapply(seq_len(nEvents), function(i) one(), numeric(2))
   res <- res[, res["axis", ] > 0, drop = FALSE]
   if (!ncol(res))
-    stop("no fire spread along an axis: raise `spreadProb`.")
+    stop("no event spread along an axis: raise `spreadProb`.")
   ratio <- function(idx) mean(res["diag", idx]) / mean(res["axis", idx])
   boots <- vapply(1:500, function(i) ratio(sample.int(ncol(res), replace = TRUE)), numeric(1))
   data.frame(axisReach = mean(res["axis", ]), diagReach = mean(res["diag", ]),
@@ -740,7 +740,7 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
     stop("spread(): give `exactSizes = TRUE` or `minSize`, not both.")
   if (!.notNA(spreadProbLater)) spreadProbLater <- NULL
   if (.isGridded(mask)) {
-    ## as spread(): a mask cell of 1 cannot be spread to; NA is unburnable in spreadCpp(),
+    ## as spread(): a mask cell of 1 cannot be spread to; NA is unreachable in spreadCpp(),
     ## also when spreadProb is a linear predictor (`link`)
     masked <- which(.gridValuesVec(mask) == 1)
     ncells <- terra::ncell(landscape)

@@ -19,7 +19,7 @@ test_that("spreadCpp returns spread()'s returnIndices shape", {
   expect_type(out$initialLocus, "integer")
   expect_type(out$indices, "integer")
   expect_false(any(out$active))
-  ## initialLocus is the starting cell of that row's fire
+  ## initialLocus is the starting cell of that row's event
   expect_identical(unique(out$initialLocus[out$id == 1L]), 1000L)
   expect_identical(unique(out$initialLocus[out$id == 2L]), 2000L)
 })
@@ -27,7 +27,7 @@ test_that("spreadCpp returns spread()'s returnIndices shape", {
 test_that("a cell is spread to at most once, and never re-spread", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(80L)
-  ## many ignitions and a high probability, so fires collide constantly
+  ## many ignitions and a high probability, so events collide constantly
   withr::local_seed(2)
   loci <- sample.int(terra::ncell(ras), 60L)
   for (s in 1:10) {
@@ -38,7 +38,7 @@ test_that("a cell is spread to at most once, and never re-spread", {
   }
 })
 
-test_that("no fire exceeds its own maxSize, and each is capped independently", {
+test_that("no event exceeds its own maxSize, and each is capped independently", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(120L)
   caps <- c(5, 25, 100, 1)
@@ -50,12 +50,12 @@ test_that("no fire exceeds its own maxSize, and each is capped independently", {
     })
     sizes <- out[, .N, by = "id"]
     expect_true(all(sizes$N <= caps[sizes$id]))
-    ## spreadProb 0.9 on an open landscape: every fire should reach its cap
+    ## spreadProb 0.9 on an open landscape: every event should reach its cap
     expect_identical(sort(sizes$N), sort(as.integer(caps)))
   }
 })
 
-test_that("spreadProb bounds the spread: 0 burns only ignitions, 1 fills the landscape", {
+test_that("spreadProb bounds the spread: 0 reaches only ignitions, 1 fills the landscape", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(40L)
 
@@ -69,7 +69,7 @@ test_that("spreadProb bounds the spread: 0 burns only ignitions, 1 fills the lan
   expect_identical(anyDuplicated(all$indices), 0L)
 })
 
-test_that("NA spreadProb cells are unburnable, so they fence a fire in", {
+test_that("NA spreadProb cells are unreachable, so they fence an event in", {
   testInit(c("terra", "data.table", "withr"))
   side <- 21L
   ras <- mkRas(side)
@@ -98,7 +98,7 @@ test_that("spread is outward: growth is contiguous from the ignition", {
   expect_identical(nrow(out), 200L)
 
   ## With spreadProb 1 and 8 directions, generation g reaches exactly the cells
-  ## at Chebyshev distance g, so after g generations the burn is the solid
+  ## at Chebyshev distance g, so after g generations the reached area is the solid
   ## (2g+1)^2 block. 6 generations give 169 cells and 7 would give 225, so a
   ## maxSize of 200 must contain the whole distance-6 block and nothing beyond
   ## distance 7. That fails if spread jumps a ring, skips a diagonal, or spreads
@@ -139,7 +139,7 @@ test_that("spreadCpp does not wrap across the left/right edge", {
   expect_false(any(cc == side))
 })
 
-test_that("more ignitions of the same fire and bad input are handled", {
+test_that("more ignitions of the same event and bad input are handled", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(30L)
 
@@ -195,8 +195,8 @@ test_that("iterations caps the number of generations", {
 test_that("catch probability is 1-(1-p)^k, checked against theory", {
   testInit(c("terra", "data.table", "withr"))
   skip_on_cran()
-  ## The documented rule is one draw per (burning cell, unburned neighbour) pair against the
-  ## TARGET cell's probability, so a cell with k burning neighbours catches with probability
+  ## The documented rule is one draw per (active cell, unreached neighbour) pair against the
+  ## TARGET cell's probability, so a cell with k active neighbours catches with probability
   ## 1-(1-p)^k in a generation. Checked against the analytic value rather than against spread(),
   ## because two implementations of the same misunderstanding would agree with each other.
   ## Seeded, so this is deterministic rather than a flaky statistical test.
@@ -225,7 +225,7 @@ test_that("catch probability is 1-(1-p)^k, checked against theory", {
       n <- if (is.null(pr$target)) NREP * 8L else NREP
       obs <- sum(hits) / n
       expect <- 1 - (1 - p)^pr$k
-      ## 4 binomial standard errors: wide enough never to fire by chance, tight enough that
+      ## 4 binomial standard errors: wide enough never to fail by chance, tight enough that
       ## drawing once per cell instead of once per pair (which would give p, not 1-(1-p)^k)
       ## is caught at k = 2 and k = 3.
       tol <- 4 * sqrt(expect * (1 - expect) / n)
@@ -235,7 +235,7 @@ test_that("catch probability is 1-(1-p)^k, checked against theory", {
   }
 })
 
-test_that("spreadCpp agrees with spread() on how much burns", {
+test_that("spreadCpp agrees with spread() on how much is reached", {
   testInit(c("terra", "data.table", "withr"))
   skip_on_cran()
   ## Not bit-identical by design, so compare the distributions. A rule error
@@ -247,22 +247,22 @@ test_that("spreadCpp agrees with spread() on how much burns", {
   P <- rep(0.2, n)
   loci <- sample.int(n, 40L)
 
-  burnR <- burnC <- numeric(25)
+  reachR <- reachC <- numeric(25)
   for (s in 1:25) {
     withr::with_seed(s, {
-      burnR[s] <- nrow(spread(ras, loci = loci, spreadProb = P, returnIndices = TRUE,
+      reachR[s] <- nrow(spread(ras, loci = loci, spreadProb = P, returnIndices = TRUE,
                               allowOverlap = FALSE, quick = TRUE))
     })
     withr::with_seed(s + 1000L, {
-      burnC[s] <- nrow(spreadCpp(ras, loci = loci, spreadProb = P))
+      reachC[s] <- nrow(spreadCpp(ras, loci = loci, spreadProb = P))
     })
   }
   ## generous, because these are heavy-tailed; a broken rule misses by much more
-  expect_gt(stats::wilcox.test(burnR, burnC)$p.value, 0.01)
-  expect_lt(abs(log2(median(burnC) / median(burnR))), 0.5)
+  expect_gt(stats::wilcox.test(reachR, reachC)$p.value, 0.01)
+  expect_lt(abs(log2(median(reachC) / median(reachR))), 0.5)
 })
 
-## minSize: while a fire is below minSize, all its cells stay active and draw again
+## minSize: while an event is below minSize, all its cells stay active and draw again
 ## (persistence), so it reaches minSize in a patch shaped by spreadProb. Used by
 ## fireSense to start every escaped fire at the escape size.
 
@@ -282,14 +282,14 @@ test_that("minSize = 0 (the default) reproduces the draws exactly as before it e
   }
 })
 
-test_that("with low spreadProb a fire still reaches minSize where fuel allows", {
+test_that("with low spreadProb an event still reaches minSize where spreadProb allows", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(50L)
   for (ms in c(9, 30)) {
     withr::with_seed(ms, out <- spreadCpp(ras, loci = 1275L, spreadProb = 0.05, minSizeTries = 0L, minSize = ms, maxSize = ms))
     expect_identical(nrow(out), as.integer(ms))
   }
-  ## without minSize the same fires mostly die small
+  ## without minSize the same events mostly die small
   sizes <- vapply(1:40, function(s) withr::with_seed(s, nrow(spreadCpp(ras, loci = 1275L, spreadProb = 0.05))), 1L)
   expect_lt(median(sizes), 9)
 })
@@ -309,24 +309,24 @@ test_that("the minSize patch is contiguous and follows high spreadProb", {
   expect_gt(mean(share), 0.8)
 })
 
-test_that("a fire boxed in by NA or 0 stops below minSize", {
+test_that("an event boxed in by NA or 0 stops below minSize", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(20L)
-  patch <- c(210L, 211L, 212L, 231L)             # 4 connected burnable cells
+  patch <- c(210L, 211L, 212L, 231L)             # 4 connected reachable cells
   for (fill in c(NA_real_, 0)) {
     sp <- rep(fill, terra::ncell(ras)); sp[patch] <- 0.3
     out <- withr::with_seed(1, spreadCpp(ras, loci = 210L, spreadProb = sp, minSizeTries = 0L, minSize = 9))
-    expect_setequal(out$indices, patch)          # it burns all it can, then stops
+    expect_setequal(out$indices, patch)          # it reaches all it can, then stops
   }
 })
 
-test_that("a fire under minSize that catches nothing for 1000 generations stops, with a warning", {
+test_that("an event under minSize that catches nothing for 1000 generations stops, with a warning", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(20L)
   sp <- rep(1e-9, terra::ncell(ras))
   expect_warning(out <- withr::with_seed(1, spreadCpp(ras, loci = c(50L, 250L), spreadProb = sp,
                                                      minSizeTries = 0L, minSize = 9)),
-                 "2 fire\\(s\\) under `minSize` caught nothing for 1000 generations")
+                 "2 event\\(s\\) under `minSize` caught nothing for 1000 generations")
   expect_setequal(out$indices, c(50L, 250L))
   expect_false(any(out$active))
   ## the count carries over a continued spread: 500 + 499 generations go on, the 1000th stops
@@ -344,14 +344,14 @@ test_that("a fire under minSize that catches nothing for 1000 generations stops,
   expect_gt(nrow(out), 1L)
 })
 
-test_that("minSize is per fire", {
+test_that("minSize is per event", {
   testInit(c("terra", "data.table", "withr"))
   ras <- mkRas(80L)
   ms <- c(1, 9, 30)
   out <- withr::with_seed(5, spreadCpp(ras, loci = c(820L, 4020L, 5660L), spreadProb = 0.1,
                                        minSizeTries = 0L, minSize = ms, maxSize = ms))
   expect_identical(as.integer(out[, .N, by = "id"]$N), c(1L, 9L, 30L))
-  ## and fires keep spreading normally after reaching it
+  ## and events keep spreading normally after reaching it
   out2 <- withr::with_seed(6, spreadCpp(ras, loci = 3240L, spreadProb = 1, minSizeTries = 0L, minSize = 9, maxSize = 200))
   expect_identical(nrow(out2), 200L)
 })
@@ -364,12 +364,12 @@ test_that("minSize must not exceed maxSize, and is validated", {
   expect_error(spreadCpp(ras, loci = 820L, spreadProb = 0.2, minSizeTries = 0L, minSize = -1), "0 or more")
 })
 
-## jumping: only for a fire stuck under minSize (nothing burnable next to it)
+## jumping: only for an event stuck under minSize (nothing reachable next to it)
 islandLandscape <- function() {
   ras <- terra::rast(terra::ext(0, 30, 0, 30), resolution = 1, vals = 0)
   rc <- terra::rowColFromCell(ras, seq_len(terra::ncell(ras)))
-  island <- rc[, 1] %in% 14:15 & rc[, 2] %in% 5:6          # 4 burnable cells
-  big <- rc[, 2] >= 10                                      # 3-column gap (7:9) of unburnable
+  island <- rc[, 1] %in% 14:15 & rc[, 2] %in% 5:6          # 4 reachable cells
+  big <- rc[, 2] >= 10                                      # 3-column gap (7:9) of unreachable
   sp <- ifelse(island | big, 0.5, NA_real_)
   list(ras = ras, sp = sp, start = terra::cellFromRowCol(ras, 14, 5), island = which(island))
 }
@@ -388,7 +388,7 @@ test_that("jumpTries = 0 changes nothing", {
   expect_identical(c1, c2)
 })
 
-test_that("a fire stuck on an island stops below minSize, and jumps off it with jumpTries", {
+test_that("an event stuck on an island stops below minSize, and jumps off it with jumpTries", {
   testInit(c("terra", "data.table", "withr"))
   isl <- islandLandscape()
   no <- withr::with_seed(1, spreadCpp(isl$ras, loci = isl$start, spreadProb = isl$sp, minSizeTries = 0L, minSize = 9))
@@ -396,7 +396,7 @@ test_that("a fire stuck on an island stops below minSize, and jumps off it with 
   reached <- vapply(1:30, function(s) {
     out <- withr::with_seed(s, spreadCpp(isl$ras, loci = isl$start, spreadProb = isl$sp,
                                          minSizeTries = 0L, minSize = 9, maxSize = 9, jumpTries = 20L, jumpMeanDist = 3))
-    expect_false(anyNA(isl$sp[out$indices]))                # never onto unburnable cells
+    expect_false(anyNA(isl$sp[out$indices]))                # never onto unreachable cells
     nrow(out)
   }, 1L)
   ## 20 tries at a 3-cell mean distance get across the 3-column gap in most runs (23 of 30 here);
@@ -414,9 +414,9 @@ test_that("a fire stuck on an island stops below minSize, and jumps off it with 
                "positive")
 })
 
-test_that("a fire that reaches minSize continues from its whole perimeter, so fires do not pile up at minSize", {
+test_that("an event that reaches minSize continues from its whole perimeter, so events do not pile up at minSize", {
   ## The generation that reaches minSize usually adds only a cell or two. If only those spread next, most
-  ## fires die at exactly minSize; spreading from every blob cell with an unburned neighbour does not.
+  ## events die at exactly minSize; spreading from every blob cell with an unreached neighbour does not.
   r <- terra::rast(nrows = 400, ncols = 400, xmin = 0, xmax = 400, ymin = 0, ymax = 400)
   set.seed(11)
   loci <- sample(terra::ncell(r), 1500)
@@ -424,18 +424,18 @@ test_that("a fire that reaches minSize continues from its whole perimeter, so fi
   withMin <- spreadCpp(r, loci, spreadProb = 0.2, minSizeTries = 0L, minSize = 9)[, .N, by = "id"]$N
   set.seed(12)
   natural <- spreadCpp(r, loci, spreadProb = 0.2)[, .N, by = "id"]$N
-  natural <- natural[natural >= 9]                      # fires that reached 9 cells on their own
+  natural <- natural[natural >= 9]                      # events that reached 9 cells on their own
   expect_true(all(withMin >= 9))
   expect_lt(mean(withMin == 9), 0.03)                   # development: ~0.09
-  ## a started blob should grow at least as often as a fire that got to 9 cells by chance
+  ## a started blob should grow at least as often as an event that got to 9 cells by chance
   expect_gte(mean(withMin > 100), mean(natural > 100) - 0.03)
 })
 
-## minSizeTries (rejection, the default with minSize): a fire spreads normally from its ignition cell; one that
-## dies below minSize is undone and started again, so the fires kept are a sample of those that reached minSize
+## minSizeTries (rejection, the default with minSize): an event spreads normally from its ignition cell; one that
+## dies below minSize is undone and started again, so the events kept are a sample of those that reached minSize
 ## under their own spreadProb. After minSizeTries rejections it falls back to persistence (and jumping).
 
-## the cells of each fire form one 8-connected patch that holds its ignition cell (so no rejected try is left behind)
+## the cells of each event form one 8-connected patch that holds its ignition cell (so no rejected try is left behind)
 connectedFromLocus <- function(out, ras) {
   all(vapply(split(out, by = "id"), function(d) {
     cells <- d$indices; seen <- d$initialLocus[1]; frontier <- seen
@@ -462,9 +462,9 @@ test_that("minSizeTries = 0 is persistence, exactly as before rejection existed"
   expect_null(attr(out, "minSizeTries"))
 })
 
-test_that("rejection keeps fires distributed like fires that reached minSize on their own", {
+test_that("rejection keeps events distributed like events that reached minSize on their own", {
   testInit(c("terra", "data.table", "withr"))
-  ## sparse ignitions, so fires rarely meet: then the only difference can be the rule itself
+  ## sparse ignitions, so events rarely meet: then the only difference can be the rule itself
   ras <- terra::rast(nrows = 400, ncols = 400, xmin = 0, xmax = 400, ymin = 0, ymax = 400)
   g <- expand.grid(x = seq(20, 380, by = 40), y = seq(20, 380, by = 40))
   loci <- terra::cellFromRowCol(ras, g$y, g$x)
@@ -479,7 +479,7 @@ test_that("rejection keeps fires distributed like fires that reached minSize on 
   expect_equal(mean(rej == 9), mean(nat == 9), tolerance = 0.03)
 })
 
-test_that("a fire that cannot reach minSize uses up its tries and falls back to persistence", {
+test_that("an event that cannot reach minSize uses up its tries and falls back to persistence", {
   testInit(c("terra", "data.table", "withr"))
   isl <- islandLandscape()
   out <- withr::with_seed(1, spreadCpp(isl$ras, loci = isl$start, spreadProb = isl$sp, minSize = 9, minSizeTries = 25L))
@@ -494,19 +494,19 @@ test_that("a fire that cannot reach minSize uses up its tries and falls back to 
   expect_true(nrow(outJ) %in% c(4L, 9L))
 })
 
-test_that("a rejected try leaves nothing behind, and fires competing for cells stay separate", {
+test_that("a rejected try leaves nothing behind, and events competing for cells stay separate", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 60, 0, 60), resolution = 1, vals = 0)
   set.seed(4)
-  loci <- sample(terra::ncell(ras), 80)                          # dense enough that fires meet
+  loci <- sample(terra::ncell(ras), 80)                          # dense enough that events meet
   out <- withr::with_seed(9, spreadCpp(ras, loci, spreadProb = 0.18, minSize = 9))
   d <- attr(out, "minSizeTries")
   expect_gt(sum(d$tries), 0)                                     # some tries were rejected
-  expect_identical(anyDuplicated(out$indices), 0L)               # a cell belongs to one fire, once
+  expect_identical(anyDuplicated(out$indices), 0L)               # a cell belongs to one event, once
   expect_true(connectedFromLocus(out, ras))                     # no cells of a rejected try remain
   sizes <- out[, .N, by = "id"]
   expect_true(all(sizes$N >= 9 | d$fallback[sizes$id]))
-  ## two fires given the same ignition cell: only the first burns
+  ## two events given the same ignition cell: only the first claims it
   two <- withr::with_seed(2, spreadCpp(ras, loci = c(1830L, 1830L), spreadProb = 0.3, minSize = 9))
   expect_identical(unique(two$id), 1L)
 })
@@ -523,21 +523,21 @@ test_that("rejection respects maxSize, is reproducible, and minSize 0 carries no
   expect_error(spreadCpp(ras, loci, spreadProb = 0.3, minSize = 9, minSizeTries = -1L), "0 or more")
 })
 
-test_that("on a landscape one column wide, fire reaches only the cells above and below (#160)", {
+test_that("on a landscape one column wide, event reaches only the cells above and below (#160)", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 1, 0, 20), resolution = 1, vals = 0)
   for (dirs in c(4L, 8L)) {
     out <- withr::with_seed(1, spreadCpp(ras, loci = 10L, spreadProb = 1, iterations = 1L, directions = dirs))
     expect_identical(sort(out$indices), 9:11)
   }
-  ## with persistence and rejection too: every fire is one unbroken run of cells
+  ## with persistence and rejection too: every event is one unbroken run of cells
   for (s in 1:50) {
     out <- withr::with_seed(s, spreadCpp(ras, loci = c(3L, 15L), spreadProb = 0.6, directions = 8L,
                                          minSize = 4, minSizeTries = if (s %% 2) 2L else 0L))
     runs <- out[, list(ok = max(indices) - min(indices) + 1L == .N), by = "id"]
     expect_true(all(runs$ok))
   }
-  ## the persistence check of fuel does not wrap left either: cell 8 is two rows above cell 10, not its neighbour
+  ## the persistence check for room to spread does not wrap left either: cell 8 is two rows above cell 10, not its neighbour
   sp <- rep(0, 20)
   sp[8] <- 1
   out <- withr::with_seed(1, spreadCpp(ras, loci = 10L, spreadProb = sp, persistence = 1, iterations = 1L,
@@ -545,9 +545,9 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
   expect_false(any(out$active))
 })
 
-test_that("a fire below minSize never stops next to a cell a rejected try gave back (#161)", {
+test_that("an event below minSize never stops next to a cell a rejected try gave back (#161)", {
   testInit(c("terra", "data.table", "withr"))
-  ## two fires side by side: fire 2's tries box fire 1 in, then are rejected and give the cells back
+  ## two events side by side: event 2's tries box event 1 in, then are rejected and give the cells back
   ras <- terra::rast(terra::ext(0, 7, 0, 2), resolution = 1)
   sp <- c(0.12, 0.5, 0.32, 0.28, 0.18, 0.19, 0.33, 0.45, 0.3, 0.59, 0.36, 0.34, 0.51, 0.41)
   for (s in 1:60) {
@@ -558,13 +558,13 @@ test_that("a fire below minSize never stops next to a cell a rejected try gave b
       if (length(cells) >= 10) next
       nb <- terra::adjacent(ras, cells, directions = 8L)
       nb <- unique(nb[!is.na(nb)])
-      expect_true(all(nb %in% out$indices), label = paste("seed", s, "fire", f, "has unburned neighbours"))
+      expect_true(all(nb %in% out$indices), label = paste("seed", s, "event", f, "has unreached neighbours"))
     }
   }
 })
 
 ## spreadCpp(spreadState =) continues a spread stopped by `iterations` (rule 13): one call
-## and the same spread one generation per call burn the same cells, for every rule
+## and the same spread one generation per call reach the same cells, for every rule
 .spreadCppStepwise <- function(args) {
   x <- do.call(spreadCpp, c(args, iterations = 1))
   args$loci <- NULL
@@ -612,9 +612,9 @@ test_that("spreadCpp: a spread continued one generation per call equals one call
   }
 })
 
-test_that("spreadCpp: persistence with a bias stops when the only fuel left cannot catch", {
+test_that("spreadCpp: persistence with a bias stops when the only room to spread left cannot catch", {
   testInit(c("terra", "data.table"))
-  ## one row: cell 10's west neighbour has a biased probability far below 2^-32, so it is not fuel
+  ## one row: cell 10's west neighbour has a biased probability far below 2^-32, so it is not room to spread
   ras <- terra::rast(terra::ext(0, 20, 0, 1), resolution = 1, vals = 0)
   out <- withr::with_seed(1, spreadCpp(ras, 10L, 0.5, persistence = 1, biasX = 60, biasY = 0,
                                        directions = 4L, iterations = 1000))
@@ -622,9 +622,9 @@ test_that("spreadCpp: persistence with a bias stops when the only fuel left cann
   expect_setequal(out$indices, 10:20)
 })
 
-test_that("spreadCpp: a fire that rule 6 stopped still resumes after a rejected try, across calls (#161)", {
+test_that("spreadCpp: an event that rule 6 stopped still resumes after a rejected try, across calls (#161)", {
   testInit(c("terra", "data.table", "withr"))
-  ## the setup of the #161 test: fire 2's rejected tries give back cells next to a fire that already stopped
+  ## the setup of the #161 test: event 2's rejected tries give back cells next to an event that already stopped
   ras <- terra::rast(terra::ext(0, 7, 0, 2), resolution = 1)
   sp <- c(0.12, 0.5, 0.32, 0.28, 0.18, 0.19, 0.33, 0.45, 0.3, 0.59, 0.36, 0.34, 0.51, 0.41)
   for (s in 1:60) {
@@ -670,10 +670,10 @@ test_that("spreadCpp: persistence and spreadProbLater", {
   first <- spreadCpp(ras, mid, 1, spreadProbLater = 0, iterations = 1)
   expect_identical(nrow(spreadCpp(ras, spreadProb = 1, spreadProbLater = 0, spreadState = first)), 9L)
 
-  ## a persisting cell stays active while it has something to burn
+  ## a persisting cell stays active while it has something to reach
   p <- withr::with_seed(1, spreadCpp(ras, mid, 1e-9, persistence = 1, iterations = 5))
   expect_identical(p[active == TRUE, indices], mid)
-  ## and stops when it has not: spreadProb 0 means no burnable neighbour
+  ## and stops when it has not: spreadProb 0 means no reachable neighbour
   expect_false(any(spreadCpp(ras, mid, 0, persistence = 1, iterations = 5)$active))
   ## no persistence: no extra random draws
   expect_identical(withr::with_seed(3, spreadCpp(ras, mid, 0.3, persistence = 0)),

@@ -1,20 +1,20 @@
 ## spreadCpp(link =): spreadProb is a linear predictor and the probability of a cell is computed
-## only when a fire reaches it. It must give exactly the cells of the same spread with the full
+## only when an event reaches it. It must give exactly the cells of the same spread with the full
 ## probability vector, for the same seed.
 
 powerLawRef <- function(x, pc, gamma, floor, shape) {
   pmax(pc - (pc - floor) * exp(-sign(x) * abs(x / gamma)^shape), 0)
 }
 
-test_that("link = 'powerLaw' burns exactly the cells of the full spreadProb vector", {
+test_that("link = 'powerLaw' reaches exactly the cells of the full spreadProb vector", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 150, 0, 150), resolution = 1, vals = 0)
   n <- terra::ncell(ras)
   withr::local_seed(11)
   lp <- stats::rnorm(n, 0.5, 1.2)
-  lp[sample.int(n, n %/% 5)] <- NA          # unburnable cells
+  lp[sample.int(n, n %/% 5)] <- NA          # unreachable cells
   loci <- sample.int(n, 40L)
-  lp[loci[1:3]] <- NA                       # ignitions on unburnable cells still start
+  lp[loci[1:3]] <- NA                       # ignitions on unreachable cells still start
   for (shape in c(0.5, 1, 2)) {
     pars <- c(pc = 0.26, gamma = 1.9, floor = 0.12, shape = shape)
     for (s in 1:4) {
@@ -79,7 +79,7 @@ test_that("a vector of equal linkOffsets is the scalar, for the same seed", {
   expect_gt(nrow(a), length(loci))
 })
 
-test_that("each fire uses its own linkOffset", {
+test_that("each event uses its own linkOffset", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 200, 0, 100), resolution = 1, vals = 0)
   pars <- c(pc = 0.5, gamma = 1, floor = 0, shape = 1)
@@ -109,7 +109,7 @@ test_that("a linkPars matrix with identical rows is the vector, and rows differ 
   b <- withr::with_seed(1, do.call(spreadCpp, c(args, list(linkPars = m))))
   expect_identical(b, a)
 
-  ## pc = floor = 0 is unburnable: the left half burns nothing but its starting cells
+  ## pc = floor = 0 is unreachable: nothing in the left half is reached but the starting cells
   left <- terra::colFromCell(ras, seq_len(n)) <= 50
   m0 <- m
   m0[left, c("pc", "floor")] <- 0
@@ -177,7 +177,7 @@ test_that("links 2 and 3 have a lower asymptote; link 1 falls to 0", {
   expect_equal(linkProbCpp(2L, c(-1e-12, 0, 1e-12), c(0.26, 1.9, 0.13, 1, 0)), rep(0.13, 3), tolerance = 1e-9)
 })
 
-test_that("links 2 and 3 burn exactly the cells of the full spreadProb vector, with a scalar or per-fire linkOffset", {
+test_that("links 2 and 3 reach exactly the cells of the full spreadProb vector, with a scalar or per-event linkOffset", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 120, 0, 120), resolution = 1, vals = 0)
   n <- terra::ncell(ras)
@@ -198,7 +198,7 @@ test_that("links 2 and 3 burn exactly the cells of the full spreadProb vector, w
       b <- withr::with_seed(s, do.call(spreadCpp, c(args, list(spreadProb = lp, link = cs$link, linkPars = cs$pars,
                                                                 linkOffset = eps))))
       expect_identical(b, a)
-      ## a per-fire offset, all equal, is the scalar
+      ## a per-event offset, all equal, is the scalar
       d <- withr::with_seed(s, do.call(spreadCpp, c(args, list(spreadProb = lp, link = cs$link, linkPars = cs$pars,
                                                                 linkOffset = rep(eps, length(loci))))))
       expect_identical(d, a)
@@ -207,7 +207,7 @@ test_that("links 2 and 3 burn exactly the cells of the full spreadProb vector, w
   }
 })
 
-test_that("each fire uses its own linkOffset with links 2 and 3", {
+test_that("each event uses its own linkOffset with links 2 and 3", {
   testInit(c("terra", "data.table", "withr"))
   ras <- terra::rast(terra::ext(0, 200, 0, 100), resolution = 1, vals = 0)
   loci <- terra::cellFromRowCol(ras, 50, c(50, 150))
@@ -222,7 +222,7 @@ test_that("each fire uses its own linkOffset with links 2 and 3", {
   }
 })
 
-test_that("a fire on a landscape of x = -20 spreads with a lower asymptote of 0.13 on links 2 and 3, and not on link 1", {
+test_that("an event on a landscape of x = -20 spreads with a lower asymptote of 0.13 on links 2 and 3, and not on link 1", {
   testInit(c("terra", "withr"))
   ras <- terra::rast(terra::ext(0, 100, 0, 100), resolution = 1, vals = 0)
   loci <- terra::cellFromRowCol(ras, 50, 50)
@@ -299,7 +299,7 @@ test_that("a double linkPars matrix with the link's columns in order is not copi
     out <- NULL
     big <- largestAlloc(out <- run(m))
     expect_lt(big, 0.5 * length(m) * 8, label = paste(lk, "largest allocation"))
-    ## the same fires from reordered columns and from integer-free copies; identical rows are the vector
+    ## the same events from reordered columns and from integer-free copies; identical rows are the vector
     expect_identical(out, run(m[, rev(colnames(m))]))
     expect_identical(out, run(m + 0))
     expect_identical(out, withr::with_seed(7, spreadCpp(ras, loci = loci, spreadProb = lp, maxSize = 3000, link = lk,

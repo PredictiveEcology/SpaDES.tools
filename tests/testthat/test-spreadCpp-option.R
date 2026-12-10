@@ -179,7 +179,7 @@ test_that("option on: a fractional size is rounded down, as without the option",
   withr::local_options(spades.useSpreadCpp = TRUE)
   ras <- mkRasOpt()
   start <- c(100L, 1830L)
-  ## spreadProb = 1 fills every fire to its size
+  ## spreadProb = 1 fills every event to its size
   sizes2 <- function(...) {
     out <- withr::with_seed(1, spread2(ras, start = start, spreadProb = 1, asRaster = FALSE, ...))
     out[, .N, by = "initialPixels"]$N

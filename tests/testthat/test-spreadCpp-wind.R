@@ -7,7 +7,7 @@ test_that("spreadCpp wind: windCoef 0 is identical to no wind", {
   expect_identical(a, b)
 })
 
-test_that("spreadCpp wind: fire runs downwind", {
+test_that("spreadCpp wind: event runs downwind", {
   r <- terra::rast(terra::ext(0, 201, 0, 201), resolution = 1, vals = 0)
   ctr <- as.integer(terra::cellFromRowCol(r, 101, 101))
   cen <- function(dir) {
@@ -45,7 +45,7 @@ test_that("spreadCpp bias: precomputed spreadBias() matches wind arguments", {
   expect_identical(a, d)
 })
 
-test_that("spreadCpp slope: fire runs upslope", {
+test_that("spreadCpp slope: event runs upslope", {
   r <- terra::rast(terra::ext(0, 201, 0, 201), resolution = 1, vals = 0)
   dem <- terra::init(r, "x") * 0.5        # rises to the east, 50% slope
   ctr <- as.integer(terra::cellFromRowCol(r, 101, 101))
@@ -59,7 +59,7 @@ test_that("spreadCpp slope: fire runs upslope", {
   expect_error(spreadCpp(r, loci = ctr, spreadProb = 0.2, slopeCoef = 1), "elevation")
 })
 
-test_that("spreadCpp diagonalCorrection: off by default, makes fires rounder", {
+test_that("spreadCpp diagonalCorrection: off by default, makes events rounder", {
   r <- terra::rast(terra::ext(0, 101, 0, 101), resolution = 1, vals = 0)
   set.seed(5)
   a <- spreadCpp(r, loci = 5101L, spreadProb = 0.3, maxSize = 500)
@@ -68,8 +68,8 @@ test_that("spreadCpp diagonalCorrection: off by default, makes fires rounder", {
   expect_identical(a, b)
   skip_on_cran()
   set.seed(6)
-  off <- spreadShapeCheck(0.6, diagonalCorrection = FALSE, nFires = 60, maxSize = 1500)
-  on <- spreadShapeCheck(0.6, diagonalCorrection = TRUE, nFires = 60, maxSize = 1500)
+  off <- spreadShapeCheck(0.6, diagonalCorrection = FALSE, nEvents = 60, maxSize = 1500)
+  on <- spreadShapeCheck(0.6, diagonalCorrection = TRUE, nEvents = 60, maxSize = 1500)
   expect_gt(off$ratio, 1)
   expect_lt(abs(on$ratio - 1), abs(off$ratio - 1))
 })
@@ -94,11 +94,11 @@ test_that("spreadCpp wind with a link: the bias shifts the link's probability", 
   expect_gt(mean(dx), 5)
 })
 
-test_that("spreadCpp diagonalCorrection with minSizeTries: every fire is one connected patch", {
+test_that("spreadCpp diagonalCorrection with minSizeTries: every event is one connected patch", {
   ## a try was rejected while it still had a delayed cell due, and that cell then spread for the restarted try
   r <- terra::rast(terra::ext(0, 101, 0, 101), resolution = 1, vals = 0)
   locus <- as.integer(terra::cellFromRowCol(r, 51, 51))
-  connected <- function(o) {      # every cell 8-connected to the locus through the fire's own cells?
+  connected <- function(o) {      # every cell 8-connected to the locus through the event's own cells?
     rc <- terra::rowColFromCell(r, o$indices)
     key <- rc[, 1] * 1000 + rc[, 2]
     seen <- o$indices == locus
@@ -119,7 +119,7 @@ test_that("spreadCpp diagonalCorrection with minSizeTries: every fire is one con
   expect_true(all(ok))
 })
 
-test_that("spreadCpp bias is read at the burning cell, per cell", {
+test_that("spreadCpp bias is read at the active cell, per cell", {
   ## a bias that differs between cells: at the locus only, then everywhere but the locus. A bias read at the
   ## target cell, or one cell off, would give the second pattern for the first and the first for the second.
   r <- terra::rast(terra::ext(0, 21, 0, 21), resolution = 1, vals = 0)
@@ -140,7 +140,7 @@ test_that("spreadCpp bias is read at the burning cell, per cell", {
     expect_lt(abs(a[["E"]] - plogis(qlogis(0.2) + 1.5)), 0.05)
     expect_lt(abs(a[["W"]] - plogis(qlogis(0.2) - 1.5)), 0.03)
     expect_lt(max(abs(a[c("N", "S")] - 0.2)), 0.04)
-    b <- rate(1.5 - atLocus, directions)            # bias everywhere except the burning cell: none
+    b <- rate(1.5 - atLocus, directions)            # bias everywhere except the active cell: none
     expect_lt(max(abs(b - 0.2)), 0.04)
   }
 })
@@ -172,7 +172,7 @@ test_that("spreadCpp slope: elevation must have the landscape's geometry", {
 })
 
 test_that("spreadCpp diagonalCorrection with minSize persistence: a delayed cell spreads once", {
-  ## locus L catches its diagonal D (p = 1) and reaches minSize 2; D's only burnable neighbour is T (p = 0.5).
+  ## locus L catches its diagonal D (p = 1) and reaches minSize 2; D's only reachable neighbour is T (p = 0.5).
   ## D must try T once. It also tried a second time when D had been delayed: P(T) was 0.5 + 0.41 * 0.25.
   r <- terra::rast(terra::ext(0, 11, 0, 11), resolution = 1, vals = 0)
   L <- as.integer(terra::cellFromRowCol(r, 6, 6))
@@ -180,15 +180,15 @@ test_that("spreadCpp diagonalCorrection with minSize persistence: a delayed cell
   Tc <- as.integer(terra::cellFromRowCol(r, 5, 8))
   sp <- replace(numeric(terra::ncell(r)), c(D, Tc), c(1, 0.5))
   set.seed(31)
-  burnedT <- vapply(1:2000, function(i) {
+  reachedT <- vapply(1:2000, function(i) {
     Tc %in% spreadCpp(r, loci = L, spreadProb = sp, minSize = 2, minSizeTries = 0L,
                       diagonalCorrection = TRUE)$indices
   }, logical(1))
-  expect_lt(abs(mean(burnedT) - 0.5), 0.035)
+  expect_lt(abs(mean(reachedT) - 0.5), 0.035)
 })
 
-test_that("spreadCpp: a fire under minSize with only upwind fuel left stops, it does not run forever", {
-  ## the bias pushes the upwind probability below anything unif_rand() returns; the fire used never to
+test_that("spreadCpp: an event under minSize with only upwind room to spread left stops, it does not run forever", {
+  ## the bias pushes the upwind probability below anything unif_rand() returns; the event used never to
   ## catch, never count as stuck, and never stop
   r <- terra::rast(terra::ext(0, 50, 0, 50), resolution = 1, vals = 0)
   locus <- as.integer(terra::cellFromRowCol(r, 25, 50))     # the east edge, wind from the west
@@ -215,7 +215,7 @@ test_that("spreadCpp bias: overflow, NA, type and square-cell checks", {
   expect_silent(spreadCpp(r2, loci = 61L, spreadProb = 0.2))
 })
 
-test_that("spreadShapeCheck: a clear error for an infinite maxSize or fires that never spread", {
+test_that("spreadShapeCheck: a clear error for an infinite maxSize or events that never spread", {
   expect_error(spreadShapeCheck(0.3, maxSize = Inf), "maxSize")
-  expect_error(spreadShapeCheck(0, nFires = 5, maxSize = 50), "spreadProb")
+  expect_error(spreadShapeCheck(0, nEvents = 5, maxSize = 50), "spreadProb")
 })
