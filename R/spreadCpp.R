@@ -776,13 +776,28 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
   maxSize <- if (anyNA(maxSize)) Inf else floor(maxSize)
   minSize <- if (is.null(exactSize) || anyNA(exactSize)) 0 else maxSize
   ## spread2() jumps on every 10th of its `maxRetriesPerID` retries
-  args <- list(landscape, loci = start, spreadProb = spreadProb, maxSize = maxSize,
+  args <- list(landscape, spreadProb = spreadProb, maxSize = maxSize,
                minSize = minSize, minSizeTries = 0L, jumpTries = maxRetriesPerID %/% 10,
                directions = directions, iterations = iterations)
+  if (data.table::is.data.table(start)) {
+    ## an earlier call's output, to continue: spreadCpp()'s `spreadState`, with its events'
+    ## ids (the order of the first call's `start`) from the state it carries
+    st <- attr(start, "spreadCppState")
+    id <- if (is.list(st)) st$id[match(start$initialPixels, st$initialLocus)]
+    if (is.null(id) || anyNA(id)) id <- match(start$initialPixels, unique(start$initialPixels))
+    args$spreadState <- data.table::data.table(id = id, initialLocus = start$initialPixels,
+                                               indices = start$pixels,
+                                               active = start$state == "activeSource")
+    data.table::setattr(args$spreadState, "spreadCppState", st)
+  } else {
+    args$loci <- start
+  }
   args[names(cppArgs)] <- cppArgs              # the caller's spreadCpp() arguments win
   out <- do.call(spreadCpp, args)
+  ## a spread stopped by `iterations` continues from its "activeSource" cells
   dt <- data.table::data.table(initialPixels = out$initialLocus, pixels = out$indices,
-                               state = "inactive")
+                               state = ifelse(out$active, "activeSource", "inactive"))
+  data.table::setattr(dt, "spreadCppState", attr(out, "spreadCppState"))
   if (!isTRUE(asRaster)) return(dt)
   ras <- if (inherits(landscape, "Raster")) raster::raster(landscape) else terra::rast(landscape)
   ras[dt$pixels] <- out$id

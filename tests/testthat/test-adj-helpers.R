@@ -235,6 +235,7 @@ test_that("spread() with one iteration consumes the RNG exactly as spreadCpp()",
 test_that("spread2() consumes RNG identically to baseline (one iteration)", {
   snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
   testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # tests spread2()'s own algorithm
 
   rngFile <- file.path(snapDir, "rng_state__spread2.rds")
   ## fail rather than skip -- see the note in test-spread-snapshots.R

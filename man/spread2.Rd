@@ -382,9 +382,13 @@ function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call
 \code{spreadCpp()} does not support runs this function as usual, with a message
 once per session. \code{exactSize} becomes \code{minSize = maxSize} with
 \code{minSizeTries = 0}, and \code{jumpTries = maxRetriesPerID \%/\% 10}.
-\code{spreadCpp()} returns a finished spread, every cell \code{"inactive"} and no
-\code{"spreadState"} attribute, so a call with \code{iterations} below its default,
-which stops part-way to be resumed, runs this function. As in this
+A call with \code{iterations} below its default stops part-way, with the cells
+that would spread next \code{"activeSource"}; given back as \code{start}, its output
+(or the raster) continues the spread in \code{spreadCpp()}, which for the same
+seed reaches the same cells as one call. Its state is in the attribute
+\code{"spreadCppState"}, not \code{"spreadState"}. A \code{maxSize} given on a later call
+can lower an event's cap, not raise it. The output of this function's own
+algorithm continues here. As in this
 function, an \code{NA} in \code{maxSize} or \code{exactSize} means no size limit for any
 event, and sizes are rounded down to whole cells.
 

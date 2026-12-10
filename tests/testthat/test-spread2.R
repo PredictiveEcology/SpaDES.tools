@@ -903,6 +903,7 @@ test_that("spread2 tests -- SpaDES.tools issue #22 NA in spreadProb", {
 
 test_that("spread2 jumps to cells beyond the reach of ordinary spreading", {
   testInit(c("terra", "data.table"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # tests spread2()'s own algorithm
 
   ## When a cluster stalls below exactSize, spread2() retries, and on every 10th
   ## retry it jumps -- via cir() -- to cells up to 20 away, merging those
@@ -947,6 +948,7 @@ test_that("spread2 jumps to cells beyond the reach of ordinary spreading", {
 
 test_that("spread2 retries up to maxRetriesPerID, reproducibly", {
   testInit(c("terra", "data.table"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # tests spread2()'s own algorithm
 
   ## clusters that cannot reach exactSize at all, so they retry until capped
   ras <- terra::rast(terra::ext(0, 40, 0, 40), resolution = 1)
