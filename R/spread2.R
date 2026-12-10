@@ -361,9 +361,13 @@ utils::globalVariables(c(
 #' `spreadCpp()` does not support runs this function as usual, with a message
 #' once per session. `exactSize` becomes `minSize = maxSize` with
 #' `minSizeTries = 0`, and `jumpTries = maxRetriesPerID %/% 10`.
-#' `spreadCpp()` returns a finished spread, every cell `"inactive"` and no
-#' `"spreadState"` attribute, so a call with `iterations` below its default,
-#' which stops part-way to be resumed, runs this function. As in this
+#' A call with `iterations` below its default stops part-way, with the cells
+#' that would spread next `"activeSource"`; given back as `start`, its output
+#' (or the raster) continues the spread in `spreadCpp()`, which for the same
+#' seed reaches the same cells as one call. Its state is in the attribute
+#' `"spreadCppState"`, not `"spreadState"`. A `maxSize` given on a later call
+#' can lower an event's cap, not raise it. The output of this function's own
+#' algorithm continues here. As in this
 #' function, an `NA` in `maxSize` or `exactSize` means no size limit for any
 #' event, and sizes are rounded down to whole cells.
 #'
@@ -408,17 +412,19 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
   }
   toCpp <- FALSE
   if (isTRUE(getOption("spades.useSpreadCpp"))) {
+    if (inherits(start, c("Raster", "SpatRaster")) && is.data.table(attr(start, "pixel")))
+      start <- attr(start, "pixel")              # a raster from an earlier call
     unsupported <- c(
-      `non-numeric start` = !is.numeric(start), persistProb = .notNA(persistProb),
+      `non-numeric start` = !is.numeric(start) && !is.data.table(start),
+      ## its own output continues in spread2(): spreadCpp() lacks its state
+      `start from spread2()'s own algorithm` = !is.null(attr(start, "spreadState")),
+      persistProb = .notNA(persistProb),
       returnDistances = isTRUE(returnDistances), returnDirections = isTRUE(returnDirections),
       returnFrom = isTRUE(returnFrom), spreadProbRel = .notNA(spreadProbRel),
       plot.it = isTRUE(plot.it), circle = isTRUE(circle), asymmetry = .notNA(asymmetry),
       allowOverlap = isTRUE(allowOverlap > 0) || is.na(allowOverlap),
       neighProbs = .notNA(neighProbs), oneNeighbourOnly = isTRUE(oneNeighbourOnly),
-      `duplicated start` = is.numeric(start) && anyDuplicated(start) > 0,
-      ## fewer generations than the default stop the spread part-way, to be resumed from
-      ## its "activeSource" cells; spreadCpp() returns every cell "inactive"
-      `iterations < 1e6` = !isTRUE(iterations >= 1e6L)
+      `duplicated start` = is.numeric(start) && anyDuplicated(start) > 0
     )
     toCpp <- .useSpreadCpp("spread2", names(which(unsupported)))
   }
