@@ -30,8 +30,10 @@
 #' @param landscape `RasterLayer`. optional. This is only used if `to` is NULL, in which case
 #'                  all cells are considered `to`.
 #'
-#' @param angles Logical. If `TRUE`, then the function will return angles in radians,
-#'               as well as distances.
+#' @param angles Logical. If `TRUE`, then the function will also return, as `angles`, the
+#'               direction from each `from` point to each `to` point, in radians, with 0 at
+#'               north and increasing clockwise (between `-pi/2` and `3*pi/2`), as
+#'               [directionFromEachPoint()].
 #'
 #' @param maxDistance Numeric in units of number of cells. The algorithm will build
 #'                    the whole surface (from `from` to `to`), but will
@@ -330,7 +332,7 @@ distanceFromEachPoint <- function(from, to = NULL, landscape, angles = NA_real_,
   # run <- from[, "x"] - to[, "x"]
   dists <- cbind(to, dists = sqrt((run)^2 + (rise)^2))
   if (isTRUE(angles)) {
-    dists <- cbind(dists, angles = .pointDirectionInner(rise = rise, run = run))
+    dists <- cbind(dists, angles = .pointDirectionInner(from = from, to = to))
   }
 
   if (!is.na(maxDistance)) {

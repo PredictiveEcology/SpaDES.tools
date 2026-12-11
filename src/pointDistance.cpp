@@ -8,15 +8,14 @@ using namespace Rcpp;
 //   * with a maxDistance, a pair is kept if |dx| <= maxDistance, |dy| <= maxDistance
 //     and its distance <= maxDistance, in `to` order;
 //   * dists = sqrt(run * run + rise * rise);
-//   * angles = pi / 2 - atan2(rise, run), with rise = fromY - toY and
-//     run = toX - fromX without a maxDistance, but fromX - toX with one. This
-//     sign difference is in .pointDistance() and is kept so results do not change.
+//   * angles = pi / 2 - atan2(toY - fromY, toX - fromX): the direction from `from` to `to`,
+//     0 = north, clockwise, as directionFromEachPoint().
 // No cbind and no matrices: the kept pairs are counted, then written once into
 // vectors of the right length.
 
 namespace {
 
-// Calls keep(j, dist, run, rise) for each kept `to` point j (0-based).
+// Calls keep(j, dist, dx, dy) for each kept `to` point j (0-based); dx, dy are to - from.
 template <typename Keep>
 inline void scanTo(double fx, double fy, const double *tx, const double *ty, R_xlen_t nTo,
                    double maxDistance, bool hasMax, Keep keep) {
@@ -31,12 +30,12 @@ inline void scanTo(double fx, double fy, const double *tx, const double *ty, R_x
     }
     const double d = std::sqrt(run * run + rise * rise);
     if (hasMax && !(d <= maxDistance)) continue;
-    keep(j, d, run, rise);
+    keep(j, d, dxTo, ty[j] - fy);
   }
 }
 
-inline double angleOf(double rise, double run) {
-  return M_PI / 2 - std::atan2(rise, run);
+inline double angleOf(double dx, double dy) {
+  return M_PI / 2 - std::atan2(dy, dx);
 }
 
 } // namespace
@@ -81,11 +80,11 @@ List pointDistancesCpp(NumericVector fromX, NumericVector fromY,
   for (R_xlen_t i = 0; i < nFrom; ++i) {
     const int from1 = static_cast<int>(i + 1);
     scanTo(fx[i], fy[i], tx, ty, nTo, maxDistance, hasMax,
-           [&](R_xlen_t j, double d, double run, double rise) {
+           [&](R_xlen_t j, double d, double dx, double dy) {
              fi[pos] = from1;
              ti[pos] = static_cast<int>(j + 1);
              di[pos] = d;
-             if (angles) ai[pos] = angleOf(rise, run);
+             if (angles) ai[pos] = angleOf(dx, dy);
              ++pos;
            });
   }
@@ -118,10 +117,10 @@ List pointDistanceOneCpp(double fx, double fy, NumericVector toX, NumericVector 
   double *di = REAL(dists), *ai = REAL(angs);
   R_xlen_t pos = 0;
   scanTo(fx, fy, tx, ty, nTo, maxDistance, hasMax,
-         [&](R_xlen_t j, double d, double run, double rise) {
+         [&](R_xlen_t j, double d, double dx, double dy) {
            ti[pos] = static_cast<int>(j + 1);
            di[pos] = d;
-           if (angles) ai[pos] = angleOf(rise, run);
+           if (angles) ai[pos] = angleOf(dx, dy);
            ++pos;
          });
   List res = List::create(_["toIndex"] = toIndex, _["dists"] = dists);
