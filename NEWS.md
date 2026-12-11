@@ -24,9 +24,13 @@
 
 ## Performance
 
+* `distanceFromEachPoint()` computes distances and angles in C++, without building a matrix per `from` point, and computes angles only when they are used. With `cumulativeFn`, the `to` cells are looked up once instead of once per `from` point, and `distFn` is called as before. Results are the same; `options(spades.distanceFromEachPointCpp = FALSE)` uses the R code.
+
 * `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.
 
 ## Bug fixes
+
+* `spread()` and `spread2()` with `options(spades.useSpreadCpp = TRUE)` now check `spreadProb` (and `spread()`'s `spreadProbLater`) before handing the call to `spreadCpp()`, as they do without the option: a wrong length is an error, and so is a value outside 0 to 1 unless `quick`, `skipChecks` or `link` is given. Before, such values went to `spreadCpp()` unchecked.
 
 * `spread2()`: a `maxSize` or `exactSize` given when continuing a spread now counts the cells each event reached before, and a vector of them follows the order of the first call's `start`, not the order of the cell numbers. Before, events could overshoot their cap, and with `start` not in increasing order the caps went to the wrong events (#144).
 
