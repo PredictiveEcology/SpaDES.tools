@@ -244,3 +244,45 @@ test_that("distanceFromEachPoint C++ and R paths agree on a cluster", {
     expect_equal(unname(both$new), unname(single), tolerance = 1e-12)
   }
 })
+
+## The distFn of the mountain pine beetle module mpbRedTopSpread: a Weibull kernel whose target is moved
+## against the wind, scaled to each cell's share of the source's dispersers, times the source's abundance.
+mpbDistFn <- function(dist, landscape, fromCell, toCells, xy, windDir, windSpeed, advectionMag,
+                      shape, scale, cellArea) {
+  fromXY <- xy[fromCell, , drop = FALSE]
+  toXYs <- xy[toCells, , drop = FALSE]
+  a <- advectionMag * windSpeed[fromCell]
+  rad <- windDir[fromCell] * pi / 180
+  x <- toXYs[, "x"] - sin(rad) * a * dist
+  y <- toXYs[, "y"] - cos(rad) * a * dist
+  if (!is.null(dim(dist))) dist <- dist[, 1, drop = TRUE]
+  dist <- sqrt((fromXY[, "x"] - x)^2 + (fromXY[, "y"] - y)^2)
+  prob <- stats::dweibull(dist, shape = shape, scale = scale)
+  R <- sqrt(cellArea / pi)
+  own <- dist < R
+  prob[!own] <- prob[!own] / (2 * pi * dist[!own]) * cellArea
+  if (any(own)) prob[own] <- stats::pweibull(R, shape = shape, scale = scale)
+  prob * landscape[fromCell]
+}
+
+test_that("distanceFromEachPoint C++ and R paths agree with the mpbRedTopSpread distFn", {
+  testInit("terra")
+
+  ras <- terra::rast(terra::ext(0, 20000, 0, 15000), resolution = 500)
+  set.seed(6)
+  ras[] <- stats::rpois(terra::ncell(ras), 3)
+  xy <- terra::xyFromCell(ras, seq_len(terra::ncell(ras)))
+  from <- xy[sample(terra::ncell(ras), 60), ]
+  to <- xy[sample(terra::ncell(ras), 900), ]
+  windDir <- stats::runif(terra::ncell(ras), 0, 360)
+  windSpeed <- stats::runif(terra::ncell(ras), 0, 3)
+  for (adv in c(0, 0.1)) {
+    for (md in c(NA_real_, 5000)) {
+      both <- dfepBothPaths(from, to = to, landscape = ras, angles = FALSE, maxDistance = md,
+                            cumulativeFn = "+", distFn = mpbDistFn, xy = xy, windDir = windDir,
+                            windSpeed = windSpeed, advectionMag = adv, shape = 0.8, scale = 3000,
+                            cellArea = 500^2)
+      expect_identical(both$new, both$old, info = paste(adv, md))
+    }
+  }
+})
