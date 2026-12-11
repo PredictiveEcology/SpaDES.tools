@@ -36,21 +36,38 @@ test_that("distanceFromEachPoint returns angles when asked", {
   expect_identical(colnames(out), c("x", "y", "dists", "angles"))
   expect_true(all(is.finite(out[, "angles"])))
 
-  ## Pin the convention: zero at SOUTH, increasing eastward.
-  ##
-  ## Note this disagrees with directionFromEachPoint() in this same file,
-  ## which puts zero at NORTH (as heading() does). The two are inverted in y
-  ## with respect to each other. Pinned here rather than changed, since
-  ## either could be what callers already depend on.
+  ## the direction from `from` to `to`: zero at north, increasing clockwise, as directionFromEachPoint()
   at <- function(dx, dy) {
     i <- which(abs(out[, "x"] - (10.5 + dx)) < 1e-9 &
                  abs(out[, "y"] - (10.5 + dy)) < 1e-9)
     unname(out[i, "angles"])
   }
-  expect_equal(at(0, -1), 0)          # south
+  expect_equal(at(0, 1), 0)           # north
   expect_equal(at(1, 0), pi / 2)      # east
-  expect_equal(at(0, 1), pi)          # north
+  expect_equal(at(0, -1), pi)         # south
   expect_equal(at(-1, 0), -pi / 2)    # west
+})
+
+test_that("distanceFromEachPoint angles match directionFromEachPoint, with and without maxDistance", {
+  ## from 2.0.8 to 2.2.0 they did not: north and south were swapped without maxDistance, and every
+  ## angle was turned 180 degrees with it
+  testInit("terra")
+
+  ras <- terra::rast(terra::ext(0, 20, 0, 20), resolution = 1)
+  set.seed(7)
+  xy <- cbind(x = round(stats::runif(4, 0, 20)) + 0.5, y = round(stats::runif(4, 0, 20)) + 0.5)
+  dirs <- directionFromEachPoint(xy, landscape = ras)
+  key <- function(m) paste(m[, "x"], m[, "y"])
+  for (cpp in c(TRUE, FALSE)) {
+    for (md in c(NA_real_, 6)) {
+      out <- withr::with_options(list(spades.distanceFromEachPointCpp = cpp),
+                                 distanceFromEachPoint(xy, landscape = ras, angles = TRUE, maxDistance = md))
+      ## both return every pair, one `from` point after the other, in cell order
+      d <- if (is.na(md)) dirs else dirs[sqrt((dirs[, "x"] - rep(xy[, "x"], each = terra::ncell(ras)))^2 +
+                                                (dirs[, "y"] - rep(xy[, "y"], each = terra::ncell(ras)))^2) <= md, ]
+      expect_equal(unname(out[, "angles"]), unname(d[, "angles"]), info = paste(cpp, md))
+    }
+  }
 })
 
 test_that("maxDistance trims the returned surface", {
