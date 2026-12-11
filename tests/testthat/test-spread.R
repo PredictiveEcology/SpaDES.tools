@@ -151,6 +151,8 @@ test_that("spread produces legal raster", {
 
 test_that("allowOverlap -- produces exact result", {
   testInit(c("terra", "withr"))
+  ## compares two seeded runs of spread()'s own algorithm
+  withr::local_options(spades.useSpreadCpp = FALSE)
   rastDF <- needTerraAndRaster()
   N <- 10
   smallExt <- terra::ext(1, N - 1, 1, N - 1)
