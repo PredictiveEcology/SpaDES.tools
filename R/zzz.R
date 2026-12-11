@@ -8,7 +8,7 @@
   opts.spades <- list( # nolint
     spades.distanceFromEachPointCpp = TRUE,
     spades.lowMemory = FALSE,
-    spades.useSpreadCpp = FALSE
+    spades.useSpreadCpp = TRUE
   )
   toset <- !(names(opts.spades) %in% names(opts))
   if (any(toset)) options(opts.spades[toset])

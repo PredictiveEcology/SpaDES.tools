@@ -2,6 +2,8 @@
 
 ## Behaviour changes
 
+* `spread()` and `spread2()` now run on `spreadCpp()` by default: `spades.useSpreadCpp` defaults to `TRUE`. Calls using an argument `spreadCpp()` does not support still run their own algorithm. Seeded results change, and so do cached results made with them; set `options(spades.useSpreadCpp = FALSE)` for the previous results (#PRNUM).
+
 * `spread()` now continues a spread with `spreadCpp()`, whatever `spades.useSpreadCpp` is set to: a call with `spreadState`, and a call with `iterations` below its default (1e6), which stops part-way so it can be continued. Its own way of continuing was wrong: with `persistence` or `spreadProbLater` resumed fires stayed far smaller than in one call, a `stopRule` was ignored or errored, `circle`, `stopRuleBehavior = "excludePixel"` and a single `maxSize` for several fires errored, and `exactSizes` missed its sizes. With `spreadCpp()`, for the same seed, one call and the same spread in several calls burn the same cells. Results of these calls change; calls that run to the end in one call are unchanged. A call with `spreadState` and an argument `spreadCpp()` does not support (`stopRule`, `circle`, `allowOverlap`, `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`) is an error that points to `spread2()`, which continues a spread with these.
 
 * `spreadCpp()`: a fire under `minSize` that catches nothing for 1000 generations in a row now stops there (after any `jumpTries`), with a warning. Before, a very low `spreadProb` could keep it going for millions of generations. Other results are unchanged (#167).
