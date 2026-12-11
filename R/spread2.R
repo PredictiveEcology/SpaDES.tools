@@ -429,11 +429,14 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
     toCpp <- .useSpreadCpp("spread2", names(which(unsupported)))
   }
   if (length(cppArgs)) .spreadCppDots("spread2", cppArgs, toCpp)
-  if (toCpp)
+  if (toCpp) {
+    .checkSpreadProbs(list(spreadProb = spreadProb), terra::ncell(landscape),
+                      range = !isTRUE(skipChecks) && is.null(cppArgs$link))
     return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
                           if (missing(maxSize)) Inf else maxSize,
                           if (missing(exactSize)) NULL else exactSize,
                           directions, iterations, maxRetriesPerID, cppArgs))
+  }
 
   #### assertions ###############
   checkmate::assertMultiClass(landscape, c("Raster", "SpatRaster"))

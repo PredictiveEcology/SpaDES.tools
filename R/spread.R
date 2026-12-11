@@ -435,11 +435,15 @@ spread <- function(
   ## without a stopRule, `...` can hold spreadCpp() arguments (with one, it holds the stopRule's
   ## variables, and the call cannot go to spreadCpp())
   cppArgs <- if (...length() && !.notNA(stopRule)) .spreadCppDots("spread", list(...), toCpp)
-  if (toCpp)
+  if (toCpp) {
+    .checkSpreadProbs(list(spreadProb = spreadProb, spreadProbLater = spreadProbLater),
+                      terra::ncell(landscape),
+                      range = !isTRUE(skipChecks) && !isTRUE(quick) && is.null(cppArgs$link))
     return(.spreadViaCpp(landscape, loci, spreadProb, maxSize, exactSizes,
                          directions, iterations, returnIndices, as.list(cppArgs),
                          persistence = persistence, mask = mask,
                          spreadProbLater = spreadProbLater, spreadState = spreadState))
+  }
   ## `skipChecks` is what spread2() and spread3() call this, and passing that
   ## name here used to be silently inert -- it went into `...`, and every call
   ## paid the full input validation. Accept either name.

@@ -728,6 +728,21 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
 ## TRUE unless `x` is a single NA, the "not used" default of many spread arguments
 .notNA <- function(x) !(is.atomic(x) && length(x) == 1L && is.na(x))
 
+## spread()'s and spread2()'s checks of `probs` (spreadProb, spreadProbLater), which a call
+## handed to spreadCpp() would otherwise skip: the length always, as it costs nothing, and the
+## range unless `range` is FALSE (skipChecks or quick; or `link`, where spreadProb is a
+## linear predictor, not a probability).
+.checkSpreadProbs <- function(probs, ncells, range = TRUE) {
+  for (nm in names(probs)) {
+    x <- probs[[nm]]
+    if (is.null(x) || !.notNA(x)) next
+    if (is.numeric(x) && !(length(x) == 1L || length(x) == ncells))
+      stop(nm, " must be length 1 or length terra::ncell(landscape), or a raster", call. = FALSE)
+    if (range && !allInRange01(if (.isGridded(x)) .gridValuesVec(x) else as.numeric(x)))
+      stop(nm, " is not a probability", call. = FALSE)
+  }
+}
+
 .spreadViaCpp <- function(landscape, loci, spreadProb, maxSize, exactSizes,
                           directions, iterations, returnIndices, cppArgs = list(),
                           persistence = 0, mask = NA, spreadProbLater = NA_real_,
