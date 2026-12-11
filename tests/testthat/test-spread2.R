@@ -56,10 +56,18 @@ test_that("spread2 tests", {
     # Test warning for raster on disk
     spsRas[] <- sps
     spsRas <- writeRaster(spsRas, filename = tempfile(fileext = ".tif"))
-    warn <- capture_warnings({
+    ## only spread2()'s own algorithm reads a raster from disk cell by cell
+    warn <- withr::with_options(list(spades.useSpreadCpp = FALSE), capture_warnings({
       out1 <- spread2(a, start = sams, spreadProb = spsRas, asRaster = FALSE)
-    })
+    }))
     expect_match(warn, "spreadProb is a raster layer stored on disk", fixed = TRUE, all = FALSE)
+
+    ## each event's size, in increasing order of its start cell, matched by start cell
+    ## (spreadCpp(), with the option on, returns events in the order of `start`)
+    sizesBy <- function(out, sams) {
+      sz <- out[, .N, by = "initialPixels"]
+      sz$N[match(sort(sams), sz$initialPixels)]
+    }
 
     if (interactive()) message("testing maxSize")
     maxSizes <- 2:3
@@ -68,7 +76,7 @@ test_that("spread2 tests", {
       set.seed(seed)
       sams <- sample(innerCells, 2)
       out <- spread2(a, start = sams, spreadProb = 0.225, maxSize = maxSizes, asRaster = FALSE)
-      expect_lte(max(out[, .N, by = "initialPixels"]$N - maxSizes[order(sams)]), 0)
+      expect_lte(max(sizesBy(out, sams) - maxSizes[order(sams)]), 0)
     }
 
     if (interactive()) message("testing exactSize")
@@ -80,11 +88,11 @@ test_that("spread2 tests", {
       )
       attrib <- attr(out, "spreadState")$clusterDT$numRetries >= 10
       if (any(attrib)) {
-        frequ <- out[, .N, by = "initialPixels"]$N
+        frequ <- sizesBy(out, sams)
         expect_true(all(frequ[attrib] <= floor(exactSizes[order(sams)][attrib])))
         expect_equal(as.vector(frequ[!attrib]), as.vector(floor(exactSizes[order(sams)][!attrib])))
       } else {
-        expect_equal(out[, .N, by = "initialPixels"]$N, floor(exactSizes[order(sams)]))
+        expect_equal(sizesBy(out, sams), floor(exactSizes[order(sams)]))
       }
     }
 
@@ -95,11 +103,11 @@ test_that("spread2 tests", {
       out <- spread2(a, start = sams, spreadProb = 0.225, exactSize = exactSizes, asRaster = FALSE)
       attrib <- attr(out, "spreadState")$clusterDT$numRetries >= 10
       if (any(attrib)) {
-        frequ <- out[, .N, by = "initialPixels"]$N
+        frequ <- sizesBy(out, sams)
         expect_true(all(frequ[attrib] <= floor(exactSizes[order(sams)][attrib])))
         expect_equal(as.vector(frequ[!attrib]), as.vector(floor(exactSizes[order(sams)][!attrib])))
       } else {
-        expect_equal(out[, .N, by = "initialPixels"]$N, floor(exactSizes[order(sams)]))
+        expect_equal(sizesBy(out, sams), floor(exactSizes[order(sams)]))
       }
     }
 
@@ -110,7 +118,11 @@ test_that("spread2 tests", {
       seed <- sample(1e6, 1)
       set.seed(seed)
       sams <- sample(innerCells, 3)
-      out <- spread2(a, start = sams, spreadProb = 0.225, exactSize = exactSizes, asRaster = FALSE)
+      ## spread2()'s own retries and jumps (spreadCpp() has its own, tested there)
+      out <- withr::with_options(
+        list(spades.useSpreadCpp = FALSE),
+        spread2(a, start = sams, spreadProb = 0.225, exactSize = exactSizes, asRaster = FALSE)
+      )
       expect_lt(max(out[, .N, by = "initialPixels"]$N - exactSizes), 0)
       ## was `all(out$numRetries == 11)`, but numRetries is not a column of the
       ## returned table -- it lives in the spreadState attribute, so that
@@ -327,67 +339,70 @@ test_that("spread2 tests", {
                      exactSize = exactSizes, asRaster = FALSE)
     }
 
-    if (interactive())
-      message("testing iterative with maxSize -- where needRetry occurs")
-    set.seed(299)
-    sams <- sample(innerCells, 2)
-    exactSizes <- 60:61
+    ## spread2()'s own memory of retries, kept in and dropped from "spreadState"
+    withr::with_options(list(spades.useSpreadCpp = FALSE), {
+      if (interactive())
+        message("testing iterative with maxSize -- where needRetry occurs")
+      set.seed(299)
+      sams <- sample(innerCells, 2)
+      exactSizes <- 60:61
 
-    out <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
-                   exactSize = exactSizes, asRaster = FALSE)
-    out2 <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
-                    exactSize = exactSizes, asRaster = FALSE)
-    for (wip in 1:25) {
-      out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
+      out <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
                      exactSize = exactSizes, asRaster = FALSE)
-      attr(out2, "spreadState") <- NULL
-      out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
+      out2 <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
                       exactSize = exactSizes, asRaster = FALSE)
-    }
-    expect_s3_class(out, "data.table")
-    expect_s3_class(out2, "data.table")
-    expect_equal(unique(attr(out2, "spreadState")$clusterDT$numRetries), 0)
-    ## every event reached the cap, which is now maxRetriesPerID itself
-    expect_gte(min(attr(out, "spreadState")$clusterDT$numRetries), 10)
+      for (wip in 1:25) {
+        out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
+                       exactSize = exactSizes, asRaster = FALSE)
+        attr(out2, "spreadState") <- NULL
+        out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
+                        exactSize = exactSizes, asRaster = FALSE)
+      }
+      expect_s3_class(out, "data.table")
+      expect_s3_class(out2, "data.table")
+      expect_equal(unique(attr(out2, "spreadState")$clusterDT$numRetries), 0)
+      ## every event reached the cap, which is now maxRetriesPerID itself
+      expect_gte(min(attr(out, "spreadState")$clusterDT$numRetries), 10)
 
-    # because loses info on how many retries, it will always be smaller
-    expect_gt(min(attr(out, "spreadState")$clusterDT$numRetries -
-                    attr(out2, "spreadState")$clusterDT$numRetries), 0)
+      # because loses info on how many retries, it will always be smaller
+      expect_gt(min(attr(out, "spreadState")$clusterDT$numRetries -
+                      attr(out2, "spreadState")$clusterDT$numRetries), 0)
 
-    sams <- c(25, 75)
-    set.seed(234)
-    out <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
-                   exactSize = exactSizes, asRaster = FALSE)
-    set.seed(234)
-    out2 <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
-                    exactSize = exactSizes, asRaster = FALSE)
-    for (jij in 1:4) {
-      # limit this so it doesn't get into retries, which will cause them to differ
+      sams <- c(25, 75)
       set.seed(234)
-      out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
+      out <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
                      exactSize = exactSizes, asRaster = FALSE)
-
-      attr(out2, "spreadState") <- NULL
       set.seed(234)
-      out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
+      out2 <- spread2(a, start = sams, spreadProb = 0.225, iterations = 1,
                       exactSize = exactSizes, asRaster = FALSE)
-    }
+      for (jij in 1:4) {
+        # limit this so it doesn't get into retries, which will cause them to differ
+        set.seed(234)
+        out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
+                       exactSize = exactSizes, asRaster = FALSE)
 
-    ## they start to diverge if there is a jump that occurs, because the one without
-    ## memory doesn't know how many retries it has had
-    #expect_identical(data.table(out2), data.table(out)) ## TODO: fix this test
+        attr(out2, "spreadState") <- NULL
+        set.seed(234)
+        out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
+                        exactSize = exactSizes, asRaster = FALSE)
+      }
 
-    for (eoe in 1:25) {
-      set.seed(234)
-      out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
-                     exactSize = exactSizes, asRaster = FALSE)
+      ## they start to diverge if there is a jump that occurs, because the one without
+      ## memory doesn't know how many retries it has had
+      #expect_identical(data.table(out2), data.table(out)) ## TODO: fix this test
 
-      attr(out2, "spreadState") <- NULL
-      set.seed(234)
-      out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
-                      exactSize = exactSizes, asRaster = FALSE)
-    }
-    expect_false(identical(data.table(out2), data.table(out)))
+      for (eoe in 1:25) {
+        set.seed(234)
+        out <- spread2(a, start = out, spreadProb = 0.225, iterations = 1,
+                       exactSize = exactSizes, asRaster = FALSE)
+
+        attr(out2, "spreadState") <- NULL
+        set.seed(234)
+        out2 <- spread2(a, start = out2, spreadProb = 0.225, iterations = 1,
+                        exactSize = exactSizes, asRaster = FALSE)
+      }
+      expect_false(identical(data.table(out2), data.table(out)))
+    })
   }
 })
 
@@ -497,7 +512,9 @@ test_that("spread2 tests -- asymmetry", {
     sams <- ncol(directionRas) + 2
     circs <- spread2(hab, spreadProb = 0.265, start = sams, asymmetry = 300,
                      asymmetryAngle = directionRas, asRaster = TRUE)
-    circs2 <- spread2(hab, spreadProb = 0.265, start = sams, asRaster = TRUE)
+    ## the same seeded spread without asymmetry, in spread2()'s own algorithm too
+    circs2 <- withr::with_options(list(spades.useSpreadCpp = FALSE),
+                                  spread2(hab, spreadProb = 0.265, start = sams, asRaster = TRUE))
     if (interactive()) {
       terra::plot(circs)
       ciCentrePlot <- ciCentre
@@ -979,4 +996,37 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
                                        directions = dirs, asRaster = FALSE))
     expect_identical(sort(out$pixels), 9:11)
   }
+})
+
+test_that("maxSize given when resuming counts earlier cells and follows the order of start (#144)", {
+  testInit("terra")
+  withr::local_options(spades.useSpreadCpp = FALSE) # tests spread2()'s own algorithm
+  r <- terra::rast(nrows = 40, ncols = 40, xmin = 0, xmax = 40, ymin = 0, ymax = 40, vals = 0)
+  lo <- terra::cellFromRowCol(r, 10, 10)
+  hi <- terra::cellFromRowCol(r, 30, 30)
+  start <- c(hi, lo) # not in increasing pixel order
+  caps <- c(15, 30)  # hi capped at 15, lo at 30
+  sizes <- function(x) x[, .N, by = "initialPixels"][match(start, initialPixels), N]
+
+  ## caps on the resumed call only
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, asRaster = FALSE)
+  expect_message(
+    out <- spread2(r, start = escape, spreadProb = 1, maxSize = caps, asRaster = FALSE),
+    "Using the maxSize provided: 15, 30"
+  )
+  expect_identical(sizes(out), as.integer(caps))
+
+  ## caps on both calls, in the order of start: no mismatch
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, maxSize = caps,
+                    asRaster = FALSE)
+  expect_no_message(
+    out <- spread2(r, start = escape, spreadProb = 1, maxSize = caps, asRaster = FALSE)
+  )
+  expect_identical(sizes(out), as.integer(caps))
+
+  ## caps on the first call only
+  escape <- spread2(r, start = start, spreadProb = 1, iterations = 1, maxSize = caps,
+                    asRaster = FALSE)
+  out <- spread2(r, start = escape, spreadProb = 1, asRaster = FALSE)
+  expect_identical(sizes(out), as.integer(caps))
 })

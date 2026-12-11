@@ -1,6 +1,6 @@
 utils::globalVariables(c(
   ".GRP", "distance", "dups", "from", "i.size", "ind", "indClDT", "initialPixels", "keep",
-  "n", "newQuantity", "numNeighs", "numRetries", "origIndex", "pixels", "proportion",
+  "N", "n", "newQuantity", "numNeighs", "numRetries", "origIndex", "pixels", "proportion",
   "quantityAdj", "quantityAdj2", "state", "size", "tooBigByNCells", "V1"
 ))
 
@@ -262,11 +262,9 @@ utils::globalVariables(c(
 #' When using this function iteratively, there are several things to keep in mind.
 #' The output will likely be sorted differently than the input (i.e., the
 #' order of start, if a vector, may not be the same order as that returned).
-#' This means that when passing the same object back into the next iteration of the
-#' function call, `maxSize` or `exactSize` may not be in the same order.
-#' To get the same order, the easiest thing to do is sort the initial `start`
-#' objects by their pixel location, increasing.
-#' Then, of course, sorting any vectorized arguments (e.g., `maxSize`) accordingly.
+#' A vector `maxSize` or `exactSize` given on a later call is still matched to the
+#' events in the order of the first call's `start`, and counts the cells each
+#' event has already reached.
 #'
 #' **NOTE**: the returned `data.table` or raster should not be altered
 #' when passed back into `spread2`.
@@ -429,11 +427,14 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
     toCpp <- .useSpreadCpp("spread2", names(which(unsupported)))
   }
   if (length(cppArgs)) .spreadCppDots("spread2", cppArgs, toCpp)
-  if (toCpp)
+  if (toCpp) {
+    .checkSpreadProbs(list(spreadProb = spreadProb), terra::ncell(landscape),
+                      range = !isTRUE(skipChecks) && is.null(cppArgs$link))
     return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
                           if (missing(maxSize)) Inf else maxSize,
                           if (missing(exactSize)) NULL else exactSize,
                           directions, iterations, maxRetriesPerID, cppArgs))
+  }
 
   #### assertions ###############
   checkmate::assertMultiClass(landscape, c("Raster", "SpatRaster"))
@@ -609,26 +610,28 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       ## as.data.table is necessary to use `set` to add new columns.
       clusterDT <- as.data.table(attr(start, "spreadState")$clusterDT)
 
-      ## make sure maxSize column exists when maxSize argument is passed.
-      if (!anyNA(maxSize) && is.null(clusterDT$maxSize)) {
-        message("maxSize provided, but not present in attr(start, 'spreadState')$maxSize. ",
-                "Using the maxSize provided: ", maxSize)
-        set(clusterDT, NULL, "maxSize", maxSize)
-      }
-
-      if (!key(clusterDT) == "initialPixels")
+      if (!identical(key(clusterDT), "initialPixels"))
         # should have key if it came directly from output of spread2
         setkeyv(clusterDT, "initialPixels")
+
       if (!anyNA(maxSize)) {
-        if (any(maxSize != clusterDT$maxSize)) {
+        ## rows are sorted by pixel; `id` is each event's position in the first call's `start`
+        if (is.null(clusterDT$maxSize))
+          message("maxSize provided, but not present in attr(start, 'spreadState')$maxSize. ",
+                  "Using the maxSize provided: ", paste(maxSize, collapse = ", "))
+        if (length(maxSize) > 1) maxSize <- maxSize[clusterDT$id]
+        if (is.null(clusterDT$maxSize)) {
+          ## first given now: count the cells each event reached before
+          set(clusterDT, NULL, "maxSize", maxSize)
+          set(clusterDT, NULL, "size",
+              dt[, .N, by = "initialPixels"][clusterDT, N, on = "initialPixels"])
+        } else if (any(maxSize != clusterDT$maxSize)) {
           sizeType <- if (!anyNA(exactSize)) "exactSize" else "maxSize"
           message(
             sizeType, " provided. ",
             "It does not match with size attr(start, 'spreadState')$maxSize. ",
-            "Using the new ", sizeType, " provided. Perhaps sorted differently?",
-            "Try sorting initial call to spread2 so that pixel number of start ",
-            "cells is strictly increasing")
-          clusterDT$maxSize <- maxSize
+            "Using the new ", sizeType, " provided.")
+          set(clusterDT, NULL, "maxSize", maxSize)
         }
       }
       if (any(colnames(clusterDT) == "maxSize")) maxSize <- clusterDT$maxSize

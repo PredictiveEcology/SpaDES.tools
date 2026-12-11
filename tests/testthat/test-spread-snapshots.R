@@ -28,6 +28,7 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
   ## absolute path *before* calling it.
   snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
   testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # pins the R algorithm's seeded output
 
   ## Fail rather than skip: the snapshots ship in the tarball, so a missing
   ## directory means the baseline was lost, not that this environment cannot
@@ -89,6 +90,7 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
 test_that("spread2() output matches pre-Rcpp baseline (seeded grid)", {
   snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
   testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # pins the R algorithm's seeded output
 
   ## Fail rather than skip: the snapshots ship in the tarball, so a missing
   ## directory means the baseline was lost, not that this environment cannot

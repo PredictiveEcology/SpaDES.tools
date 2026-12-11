@@ -31,6 +31,9 @@
 ## Bug fixes
 
 * `distanceFromEachPoint(angles = TRUE)` returns the direction from each `from` point to each `to` point again, 0 at north and clockwise, as `directionFromEachPoint()`. Since 2.0.8 north and south were swapped, and with `maxDistance` every angle was turned 180 degrees. Results change for a `distFn` that uses `angle` (#175).
+* `spread()` and `spread2()` with `options(spades.useSpreadCpp = TRUE)` now check `spreadProb` (and `spread()`'s `spreadProbLater`) before handing the call to `spreadCpp()`, as they do without the option: a wrong length is an error, and so is a value outside 0 to 1 unless `quick`, `skipChecks` or `link` is given. Before, such values went to `spreadCpp()` unchecked.
+
+* `spread2()`: a `maxSize` or `exactSize` given when continuing a spread now counts the cells each event reached before, and a vector of them follows the order of the first call's `start`, not the order of the cell numbers. Before, events could overshoot their cap, and with `start` not in increasing order the caps went to the wrong events (#144).
 
 * `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
 

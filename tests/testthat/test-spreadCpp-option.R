@@ -319,3 +319,28 @@ test_that("spread2(): `...` takes only spreadCpp() arguments", {
   expect_error(spread2(ras, start = 100L, spreadProb = 0.2, minSze = 4), "minSze")
   expect_error(spread2(ras, start = 100L, spreadProb = 0.2, loci = 4L), "loci")
 })
+
+test_that("option on: spread() and spread2() check spreadProb before going to spreadCpp()", {
+  testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = TRUE)
+  ras <- mkRasOpt()
+  sp <- rep(0.2, terra::ncell(ras)); sp[10] <- 1.5
+  expect_error(spread(ras, loci = 100L, spreadProb = sp, returnIndices = TRUE),
+               "spreadProb is not a probability")
+  expect_error(spread(ras, loci = 100L, spreadProb = 0.2, spreadProbLater = 2,
+                      returnIndices = TRUE),
+               "spreadProbLater is not a probability")
+  expect_error(spread(ras, loci = 100L, spreadProb = rep(0.2, 5), quick = TRUE,
+                      returnIndices = TRUE),
+               "spreadProb must be length 1 or length")
+  expect_error(spread2(ras, start = 100L, spreadProb = sp, asRaster = FALSE),
+               "spreadProb is not a probability")
+  ## not with the checks off, nor with a link, where spreadProb is a linear predictor
+  expect_no_error(spread(ras, loci = 100L, spreadProb = sp, returnIndices = TRUE,
+                         skipChecks = TRUE))
+  expect_no_error(spread2(ras, start = 100L, spreadProb = sp, asRaster = FALSE,
+                          skipChecks = TRUE))
+  expect_no_error(spread2(ras, start = 100L, spreadProb = rep(-1, terra::ncell(ras)),
+                          asRaster = FALSE, link = "richards",
+                          linkPars = c(pc = 0.2, lower = 0, nu = 1, B = 1)))
+})
