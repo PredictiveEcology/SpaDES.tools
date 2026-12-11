@@ -84,6 +84,31 @@ allInRange01 <- function(x) {
     .Call(`_SpaDES_tools_allInRange01`, x)
 }
 
+#' Pairwise distances between points, without intermediate matrices
+#'
+#' Internal kernels of [distanceFromEachPoint()]. `pointDistancesCpp` takes each
+#' `from` point in turn and returns the `to` points within `maxDistance` (all of
+#' them if `maxDistance` is `NA`), in `to` order. `pointDistanceOneCpp` does the
+#' same for one `from` point.
+#'
+#' @param fromX,fromY Numeric vectors, the `from` coordinates.
+#' @param toX,toY Numeric vectors, the `to` coordinates.
+#' @param maxDistance Numeric scalar, or `NA` for no limit.
+#' @param angles Logical: also return the angles.
+#'
+#' @return A list with `fromIndex` (`pointDistancesCpp` only) and `toIndex`
+#'   (1-based integers), `dists` and, if `angles`, `angles`.
+#' @noRd
+pointDistancesCpp <- function(fromX, fromY, toX, toY, maxDistance, angles) {
+    .Call(`_SpaDES_tools_pointDistancesCpp`, fromX, fromY, toX, toY, maxDistance, angles)
+}
+
+#' @noRd
+#' @param fx,fy Numeric scalars, one `from` point.
+pointDistanceOneCpp <- function(fx, fy, toX, toY, maxDistance, angles) {
+    .Call(`_SpaDES_tools_pointDistanceOneCpp`, fx, fy, toX, toY, maxDistance, angles)
+}
+
 #' @title
 #' Rcpp Sugar version of runif
 #' @description

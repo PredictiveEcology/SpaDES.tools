@@ -99,6 +99,9 @@ You must know how to use SELES for these to be useful:
 
 \code{SpaDES} packages use the following \code{\link[=options]{options()}} to configure behaviour:
 \itemize{
+\item \code{spades.distanceFromEachPointCpp}: If \code{TRUE}, \code{\link[=distanceFromEachPoint]{distanceFromEachPoint()}}
+computes distances and angles in C++. Results are the same; \code{FALSE} uses the
+original R code. Default \code{TRUE}.
 \item \code{spades.lowMemory}: If true, some functions will use more memory
 efficient (but slower) algorithms. Default \code{FALSE}.
 \item \code{spades.useSpreadCpp}: If \code{TRUE}, \code{\link[=spread]{spread()}} and \code{\link[=spread2]{spread2()}} hand

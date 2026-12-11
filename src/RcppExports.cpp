@@ -62,6 +62,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// pointDistancesCpp
+List pointDistancesCpp(NumericVector fromX, NumericVector fromY, NumericVector toX, NumericVector toY, double maxDistance, bool angles);
+RcppExport SEXP _SpaDES_tools_pointDistancesCpp(SEXP fromXSEXP, SEXP fromYSEXP, SEXP toXSEXP, SEXP toYSEXP, SEXP maxDistanceSEXP, SEXP anglesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type fromX(fromXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type fromY(fromYSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toX(toXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toY(toYSEXP);
+    Rcpp::traits::input_parameter< double >::type maxDistance(maxDistanceSEXP);
+    Rcpp::traits::input_parameter< bool >::type angles(anglesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pointDistancesCpp(fromX, fromY, toX, toY, maxDistance, angles));
+    return rcpp_result_gen;
+END_RCPP
+}
+// pointDistanceOneCpp
+List pointDistanceOneCpp(double fx, double fy, NumericVector toX, NumericVector toY, double maxDistance, bool angles);
+RcppExport SEXP _SpaDES_tools_pointDistanceOneCpp(SEXP fxSEXP, SEXP fySEXP, SEXP toXSEXP, SEXP toYSEXP, SEXP maxDistanceSEXP, SEXP anglesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< double >::type fx(fxSEXP);
+    Rcpp::traits::input_parameter< double >::type fy(fySEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toX(toXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toY(toYSEXP);
+    Rcpp::traits::input_parameter< double >::type maxDistance(maxDistanceSEXP);
+    Rcpp::traits::input_parameter< bool >::type angles(anglesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pointDistanceOneCpp(fx, fy, toX, toY, maxDistance, angles));
+    return rcpp_result_gen;
+END_RCPP
+}
 // runifC
 NumericVector runifC(const int N);
 RcppExport SEXP _SpaDES_tools_runifC(SEXP NSEXP) {
@@ -125,6 +157,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_SpaDES_tools_adjPairsMatrix", (DL_FUNC) &_SpaDES_tools_adjPairsMatrix, 5},
     {"_SpaDES_tools_duplicatedInt", (DL_FUNC) &_SpaDES_tools_duplicatedInt, 1},
     {"_SpaDES_tools_allInRange01", (DL_FUNC) &_SpaDES_tools_allInRange01, 1},
+    {"_SpaDES_tools_pointDistancesCpp", (DL_FUNC) &_SpaDES_tools_pointDistancesCpp, 6},
+    {"_SpaDES_tools_pointDistanceOneCpp", (DL_FUNC) &_SpaDES_tools_pointDistanceOneCpp, 6},
     {"_SpaDES_tools_runifC", (DL_FUNC) &_SpaDES_tools_runifC, 1},
     {"_SpaDES_tools_linkProbCpp", (DL_FUNC) &_SpaDES_tools_linkProbCpp, 3},
     {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 23},
