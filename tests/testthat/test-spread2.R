@@ -983,6 +983,7 @@ test_that("on a landscape one column wide, fire reaches only the cells above and
 
 test_that("maxSize given when resuming counts earlier cells and follows the order of start (#144)", {
   testInit("terra")
+  withr::local_options(spades.useSpreadCpp = FALSE) # tests spread2()'s own algorithm
   r <- terra::rast(nrows = 40, ncols = 40, xmin = 0, xmax = 40, ymin = 0, ymax = 40, vals = 0)
   lo <- terra::cellFromRowCol(r, 10, 10)
   hi <- terra::cellFromRowCol(r, 30, 30)
