@@ -111,6 +111,12 @@ distanceFromEachPoint <- function(from, to = NULL, landscape, angles = NA_real_,
     to <- xyFromCell(landscape, 1:ncell(landscape))
   }
 
+  ## the C++ kernels give the same values as the R code; the R code is kept for
+  ## inputs whose odd shapes it passes through to its output (data frames, row
+  ## names, non-numeric matrices), and for comparison in tests
+  useCpp <- isTRUE(getOption("spades.distanceFromEachPointCpp", TRUE)) &&
+    .dfepCppInputsOK(from) && .dfepCppInputsOK(to) && NROW(to) != 1L
+
   if (!is.null(cumulativeFn)) {
     forms <- names(formals(distFn))
     fromC <- "fromCell" %in% forms
@@ -134,7 +140,10 @@ distanceFromEachPoint <- function(from, to = NULL, landscape, angles = NA_real_,
   if (!matched) {
     nrowFrom <- NROW(from)
     if (nrowFrom >= 1) {
-      if (is.null(cumulativeFn)) {
+      if (is.null(cumulativeFn) && useCpp && sum(otherFromCols) <= 1) {
+        out <- .pointDistancesAll(from = from, to = to, angles = angles,
+                                  maxDistance = maxDistance, otherFromCols = otherFromCols)
+      } else if (is.null(cumulativeFn)) {
         # if (any(otherFromCols) | isTRUE(angles)) {
         out <- lapply(seq_len(nrowFrom), function(k) {
           out <- .pointDistance(from = from[k, , drop = FALSE], to = to,
@@ -206,6 +215,7 @@ distanceFromEachPoint <- function(from, to = NULL, landscape, angles = NA_real_,
           on.exit(if (!is.null(cl)) raster::returnCluster(), add = TRUE)
         }
 
+        cumFun <- if (useCpp) outerCumFunCpp else outerCumFun
         outerCumFunArgs <- list(landscape = landscape, to = to, angles = angles,
                                 maxDistance = maxDistance, distFnArgs = distFnArgs,
                                 fromC = fromC, toC = toC, xDist = xDist, xDir = xDir,
@@ -214,7 +224,7 @@ distanceFromEachPoint <- function(from, to = NULL, landscape, angles = NA_real_,
 
         parFunFun <- function(x) {
           # this is a slightly tweaked version of outerCumFun, doing all calls
-          docall(outerCumFun, append(list(x = x, from = fromList[[x]],
+          docall(cumFun, append(list(x = x, from = fromList[[x]],
                                            if (fromC) fromCell = fromCellList[[x]]), # nolint
                                       outerCumFunArgs))
         }
@@ -571,6 +581,107 @@ outerCumFun <- function(x, from, fromCell, landscape, to, angles, maxDistance, x
     }
   }
   return(cumVal)
+}
+
+## The fast path of outerCumFun(): the same loop and the same calls to `distFn`
+## and `cumulativeFn`, with the same arguments, but the pairs come from
+## pointDistanceOneCpp() instead of .pointDistance(), the `to` cells are looked up
+## once instead of once per `from` point, and angles are computed only if
+## `distFn` takes them.
+outerCumFunCpp <- function(x, from, fromCell, landscape, to, angles, maxDistance, xDir, distFnArgs,
+                           fromC, toC, xDist, cumulativeFn, distFn, nrowFrom, otherFromCols) {
+
+  cumVal <- rep_len(0, NROW(to))
+  needAngles <- isTRUE(angles) && isTRUE(xDir)
+  hasMax <- isTRUE(!anyNA(maxDistance))
+  maxDist <- if (hasMax) as.numeric(maxDistance) else NA_real_
+  nrowFrom <- NROW(from)
+  fromX <- as.numeric(from[, "x"])
+  fromY <- as.numeric(from[, "y"])
+  toX <- as.numeric(to[, "x"])
+  toY <- as.numeric(to[, "y"])
+  if (toC) toCellsAll <- cellFromXY(landscape, to[, xycolNames, drop = FALSE])
+  for (k in seq_len(nrowFrom)) {
+    pd <- pointDistanceOneCpp(fromX[k], fromY[k], toX, toY, maxDist, needAngles)
+
+    if (length(pd$dists) > 0) {
+      if (toC) toCells <- if (hasMax) toCellsAll[pd$toIndex] else toCellsAll
+      ## .pointDistance() gave 1-column matrices for the first `from` point and
+      ## for every `angle`, and a vector for later `dist`: kept, as a `distFn`
+      ## may return what it is given
+      if (k == 1) {
+        if (fromC) distFnArgs <- append(distFnArgs, list(fromCell = fromCell[k]))
+        if (toC) distFnArgs <- append(distFnArgs, list(toCells = toCells))
+        if (xDist) distFnArgs <- append(distFnArgs, list(dist = .oneColMatrix(pd$dists, "dists")))
+        if (needAngles) distFnArgs <- append(distFnArgs, list(angle = .oneColMatrix(pd$angles, "angles")))
+      } else {
+        if (fromC) distFnArgs[["fromCell"]] <- fromCell[k]
+        if (toC) distFnArgs[["toCells"]] <- toCells
+        if (xDist) distFnArgs[["dist"]] <- pd$dists
+        if (needAngles) distFnArgs[["angle"]] <- .oneColMatrix(pd$angles, "angles")
+      }
+
+      if (hasMax) {
+        distFnOut <- docall(distFn, args = distFnArgs)
+        kept <- pd$toIndex
+        cumVal[kept] <- cumulativeFn(cumVal[kept], distFnOut)
+      } else {
+        cumVal <- docall(cumulativeFn, args = list(cumVal, docall(distFn, args = distFnArgs)))
+      }
+    }
+  }
+  return(cumVal)
+}
+
+.oneColMatrix <- function(x, name) {
+  matrix(x, ncol = 1L, dimnames = list(NULL, name))
+}
+
+## Inputs the C++ path reproduces exactly: numeric matrices without row names
+.dfepCppInputsOK <- function(m) {
+  is.null(m) || (is.matrix(m) && is.numeric(m) && is.null(rownames(m)) &&
+                   all(xycolNames %in% colnames(m)))
+}
+
+## The fast path of the unmatched, non-cumulative case: the matrix that
+## rbind()-ing .pointDistance() over each `from` point gives, built once.
+## At most one column in `otherFromCols`.
+.pointDistancesAll <- function(from, to, angles, maxDistance, otherFromCols) {
+  hasMax <- !is.na(maxDistance)
+  getAngles <- isTRUE(angles)
+  pd <- pointDistancesCpp(as.numeric(from[, "x"]), as.numeric(from[, "y"]),
+                          as.numeric(to[, "x"]), as.numeric(to[, "y"]),
+                          if (hasMax) as.numeric(maxDistance) else NA_real_, getAngles)
+  toNames <- colnames(to)
+  cn <- c(toNames, "dists", if (getAngles) "angles",
+          if (any(otherFromCols)) colnames(from)[otherFromCols],
+          if (hasMax) "keptIndex")
+  out <- matrix(0, nrow = length(pd$dists), ncol = length(cn), dimnames = list(NULL, cn))
+  for (j in seq_along(toNames)) out[, j] <- to[pd$toIndex, j]
+  j <- length(toNames) + 1L
+  out[, j] <- pd$dists
+  if (getAngles) out[, j <- j + 1L] <- pd$angles
+  if (any(otherFromCols)) out[, j <- j + 1L] <- from[pd$fromIndex, otherFromCols]
+  if (hasMax) out[, j + 1L] <- pd$toIndex
+
+  ## .pointDistance() gives a row name to a from point's only row (from the
+  ## names R puts on 1-element vectors), and rbind() then gives "" to the rest;
+  ## those rows are taken from it
+  nPerFrom <- tabulate(pd$fromIndex, nbins = NROW(from))
+  single <- which(nPerFrom == 1L)
+  if (length(single)) {
+    rn <- vapply(single, function(k) {
+      r <- rownames(.pointDistance(from = from[k, , drop = FALSE], to = to, angles = angles,
+                                   maxDistance = maxDistance, otherFromCols = otherFromCols))
+      if (is.null(r)) NA_character_ else r
+    }, character(1))
+    if (!all(is.na(rn))) {
+      rowNames <- character(nrow(out))
+      rowNames[match(single[!is.na(rn)], pd$fromIndex)] <- rn[!is.na(rn)]
+      rownames(out) <- rowNames
+    }
+  }
+  out
 }
 
 spiralDistances <- function(pixelGroupMap, maxDis, cellSize) {

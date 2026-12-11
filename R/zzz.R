@@ -6,6 +6,7 @@
   ## set options using the approach used by devtools
   opts <- options()
   opts.spades <- list( # nolint
+    spades.distanceFromEachPointCpp = TRUE,
     spades.lowMemory = FALSE,
     spades.useSpreadCpp = FALSE
   )
