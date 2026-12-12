@@ -135,7 +135,7 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' }
 #'
 #' @section Using `spreadCpp()` instead:
-#' With `options(spades.useSpreadCpp = TRUE)`, a call to this function is
+#' By default (`options(spades.useSpreadCpp = TRUE)`), a call to this function is
 #' handed to the faster [spreadCpp()], with its arguments and return value
 #' converted, so existing code runs unchanged. Results differ from this
 #' function's for the same seed (see [spreadCpp()]). A call using an argument

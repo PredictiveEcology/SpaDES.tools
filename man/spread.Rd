@@ -366,7 +366,7 @@ that caused the \code{stopRule} to be \code{TRUE}\cr
 
 \section{Using \code{spreadCpp()} instead}{
 
-With \code{options(spades.useSpreadCpp = TRUE)}, a call to this function is
+By default (\code{options(spades.useSpreadCpp = TRUE)}), a call to this function is
 handed to the faster \code{\link[=spreadCpp]{spreadCpp()}}, with its arguments and return value
 converted, so existing code runs unchanged. Results differ from this
 function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call using an argument
