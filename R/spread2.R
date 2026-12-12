@@ -359,6 +359,10 @@ utils::globalVariables(c(
 #' `spreadCpp()` does not support runs this function as usual, with a message
 #' once per session. `exactSize` becomes `minSize = maxSize` with
 #' `minSizeTries = 0`, and `jumpTries = maxRetriesPerID %/% 10`.
+#' `allowOverlap = 1` (or `TRUE`) is `spreadCpp()`'s `allowOverlap`: each event
+#' spreads as if it were alone, and a spread of several events continued from
+#' its output reaches other cells than one call for the same seed (see
+#' [spreadCpp()]); other values of `allowOverlap` run this function.
 #' A call with `iterations` below its default stops part-way, with the cells
 #' that would spread next `"activeSource"`; given back as `start`, its output
 #' (or the raster) continues the spread in `spreadCpp()`, which for the same
@@ -409,6 +413,7 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
     cppArgs <- list(...)
   }
   toCpp <- FALSE
+  overlap1 <- isTRUE(allowOverlap) || identical(allowOverlap, 1)
   if (isTRUE(getOption("spades.useSpreadCpp"))) {
     if (inherits(start, c("Raster", "SpatRaster")) && is.data.table(attr(start, "pixel")))
       start <- attr(start, "pixel")              # a raster from an earlier call
@@ -420,7 +425,9 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       returnDistances = isTRUE(returnDistances), returnDirections = isTRUE(returnDirections),
       returnFrom = isTRUE(returnFrom), spreadProbRel = .notNA(spreadProbRel),
       plot.it = isTRUE(plot.it), circle = isTRUE(circle), asymmetry = .notNA(asymmetry),
-      allowOverlap = isTRUE(allowOverlap > 0) || is.na(allowOverlap),
+      ## 1 (or TRUE) is the overlap spreadCpp() has; 2, 3, NA, and 1L (which this function
+      ## treats as 2), allow overlap within an event too
+      `allowOverlap other than 0 or 1` = !overlap1 && (isTRUE(allowOverlap > 0) || is.na(allowOverlap)),
       neighProbs = .notNA(neighProbs), oneNeighbourOnly = isTRUE(oneNeighbourOnly),
       `duplicated start` = is.numeric(start) && anyDuplicated(start) > 0
     )
@@ -433,7 +440,8 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
     return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
                           if (missing(maxSize)) Inf else maxSize,
                           if (missing(exactSize)) NULL else exactSize,
-                          directions, iterations, maxRetriesPerID, cppArgs))
+                          directions, iterations, maxRetriesPerID, cppArgs,
+                          allowOverlap = overlap1))
   }
 
   #### assertions ###############

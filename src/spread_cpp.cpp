@@ -139,6 +139,14 @@ using namespace Rcpp;
 //     is sqrt(2) generations. Which cells can be reached is unchanged; only shape is. It
 //     draws one extra uniform per diagonal catch; off, no draws change.
 //
+// 16. Overlap (optional; allowOverlap). Rule 3 is then per event: an event never reaches a
+//     cell twice, but it may reach a cell another event has reached, so events do not
+//     interact. Each event spreads on its own, one after another, as if it were the only
+//     one (rules 1-15 apply to it unchanged), on one per-cell state that is reset after
+//     each event, so the cost is that of the cells the events reach, not one landscape
+//     per event. A single event, and a spread without it, makes the same draws as before.
+//     The link's starting cells (rule 10) are those of every event.
+//
 // NA spreadProb is treated as 0, i.e. unreachable, as spread() does.
 
 // The engine is one large function, and past a size the compiler stops inlining its small helper
@@ -221,77 +229,50 @@ NumericVector linkProbCpp(int link, NumericVector x, NumericVector linkPars) {
   return out;
 }
 
-//' Stochastic outward spread, in C++
-//'
-//' Internal engine for [spreadCpp()]. See the comments in `src/spread_cpp.cpp`
-//' for the rules it implements and how they differ from [spread()].
-//'
-//' @param numCol Integer; number of raster columns.
-//' @param numCell Integer; total number of raster cells.
-//' @param directions Integer; 4 or 8.
-//' @param loci Integer vector of starting cells, one per event.
-//' @param spreadProb Numeric, length 1 or `numCell`; probability of being spread to.
-//' @param maxSize Numeric, length 1 or `length(loci)`; maximum cells per event.
-//' @param minSize Numeric, length 1 or `length(loci)`; cells each event reaches
-//'   with persistence before the normal rule applies (see rule 6). 0 = none.
-//' @param jumpTries Integer; jump attempts for an event stuck under minSize (rule 7). 0 = none.
-//' @param jumpMeanDist Numeric; mean jump distance in cells (rule 7).
-//' @param minSizeTries Integer; rejections per event before falling back to persistence (rule 8). 0 = none.
-//' @param iterations Integer; maximum number of generations.
-//' @param stopCells Integer vector of stop cells (rule 9); `integer(0)` = none.
-//' @param stopEvent Integer, same length as `stopCells`; the event (1-based index into `loci`) each stop cell belongs to.
-//' @param stopAt Integer, length `length(loci)`; each event stops when it has reached this many of its own stop cells.
-//' @param link Integer; 0 (default) means `spreadProb` is the probability. Above 0, `spreadProb` is a
-//'   linear predictor and `link` the link that turns it into a probability, per cell reached (rule 10):
-//'   1 = power law, 2 = power law with a lower asymptote, 3 = Richards.
-//' @param linkPars Numeric; the link's parameters, in the order of rule 10: either one set
-//'   (length 4, 5 and 4 for links 1, 2 and 3), or one set per cell, column-major (that length times `numCell`).
-//' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
-//'   of every cell an event probes (event `i` uses element `i`).
-//' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
-//' @param persistence Numeric, length 0 (none), 1 or `numCell`; the probability that an
-//'   active cell stays active (rule 11).
-//' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
-//'   `event` and `cell` (integer, one per reached cell: its event, 1-based into `loci`, and
-//'   cell), `active` (integer; the active cells, in order), `iterations` (generations
-//'   already run), and, per event or of length 0, `cap`, `floor`, `tries`, `rejecting`,
-//'   `fallback`, and optionally `stuck`, `idle` and `late` (integer; cells caught diagonally
-//'   that start spreading a generation late, rule 15, in order). `loci` then holds each event's ignition cell.
-//' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.
-//' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 15).
-//'
-//' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
-//'   event, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
-//'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
-//'   `actCells`, `iterations`, per event `cap`, `floor`, `rejecting` and `stuck` (the
-//'   target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
-//'   `idle` (generations in a row an event under minSize has caught nothing), and `late`
-//'   (rule 15). Also `capped`: how many events rule 6 stopped because they caught nothing
-//'   for 1000 generations.
-//' @keywords internal
-//' @rdname spreadCppEngine
-// [[Rcpp::export]]
-List spreadCppEngine(int numCol, int numCell, int directions,
-                     IntegerVector loci, NumericVector spreadProb,
-                     NumericVector maxSize, NumericVector minSize, double iterations,
-                     int jumpTries, double jumpMeanDist, int minSizeTries,
-                     IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt,
-                     int link = 0, NumericVector linkPars = NumericVector::create(),
-                     NumericVector linkOffset = NumericVector::create(0.0),
-                     bool checkPars = true,
-                     NumericVector persistence = NumericVector::create(),
-                     SEXP resume = R_NilValue,
-                     NumericVector biasX = NumericVector::create(0.0),
-                     NumericVector biasY = NumericVector::create(0.0),
-                     bool diagonalCorrection = false) {
+// What spreadCore() returns, as plain vectors so that rule 16 can call it once per event without
+// building R objects; coreList() turns it into spreadCppEngine()'s list. `active` is empty for a
+// finished spread; `tries`, `fallback` and `rejecting` are empty without rule 8, `stuck` and `idle`
+// without rule 6.
+struct CoreOut {
+  std::vector<int> id, initialLocus, indices, active, tries, fallback, rejecting, actCells, late, idle;
+  std::vector<double> cap, floor, stuck;
+  double iterations = 0.0;
+  int capped = 0;
+};
+
+static List coreList(const CoreOut &o) {
+  return List::create(Named("id") = IntegerVector(o.id.begin(), o.id.end()),
+                      Named("initialLocus") = IntegerVector(o.initialLocus.begin(), o.initialLocus.end()),
+                      Named("indices") = IntegerVector(o.indices.begin(), o.indices.end()),
+                      Named("active") = LogicalVector(o.active.begin(), o.active.end()),
+                      Named("tries") = IntegerVector(o.tries.begin(), o.tries.end()),
+                      Named("fallback") = IntegerVector(o.fallback.begin(), o.fallback.end()),
+                      Named("rejecting") = IntegerVector(o.rejecting.begin(), o.rejecting.end()),
+                      Named("actCells") = IntegerVector(o.actCells.begin(), o.actCells.end()),
+                      Named("iterations") = o.iterations,
+                      Named("cap") = NumericVector(o.cap.begin(), o.cap.end()),
+                      Named("floor") = NumericVector(o.floor.begin(), o.floor.end()),
+                      Named("late") = IntegerVector(o.late.begin(), o.late.end()),
+                      Named("stuck") = NumericVector(o.stuck.begin(), o.stuck.end()),
+                      Named("idle") = IntegerVector(o.idle.begin(), o.idle.end()),
+                      Named("capped") = o.capped);
+}
+
+// The spread itself (rules 1-15), into `res`. `stateBuf` is the per-cell state (rule 3), all 0, of length numCell; it is
+// handed back the same way, except for the cells in the returned `indices`, which the caller resets (rule 16).
+// `sortedLoci` is every event's starting cell, sorted, for the link (rule 10); empty without one.
+static void spreadCore(int numCol, int numCell, int directions,
+                       const IntegerVector &loci, const NumericVector &spreadProb,
+                       const NumericVector &maxSize, const NumericVector &minSize, double iterations,
+                       int jumpTries, double jumpMeanDist, int minSizeTries,
+                       const IntegerVector &stopCells, const IntegerVector &stopEvent, const IntegerVector &stopAt,
+                       int link, const NumericVector &linkPars, const NumericVector &linkOffset, bool checkPars,
+                       const NumericVector &persistence, SEXP resume,
+                       const NumericVector &biasX, const NumericVector &biasY, bool diagonalCorrection,
+                       std::vector<int> &stateBuf, const std::vector<int> &sortedLoci, CoreOut &res) {
   checkGridCpp(numCol, numCell, directions);
 
   const int nEvent = (int) loci.size();
-  if (nEvent == 0) {
-    IntegerVector e(0);
-    return List::create(Named("id") = e, Named("initialLocus") = e, Named("indices") = e,
-                        Named("tries") = e, Named("fallback") = e);
-  }
 
   const R_xlen_t np = spreadProb.size();
   if (np != 1 && np != numCell)
@@ -329,11 +310,6 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   if (no != 1 && no != nEvent)
     stop("`linkOffset` must be length 1 or one per starting cell.");
   const double *lkp = linkPars.begin();
-  std::vector<int> sortedLoci;
-  if (link > 0) {
-    sortedLoci.assign(loci.begin(), loci.end());
-    std::sort(sortedLoci.begin(), sortedLoci.end());
-  }
   auto probOf = [&](int t, int f) SPREAD_INLINE -> double {
     const double v = oneProb ? p0 : pp[t - 1];
     if (link == 0) return v;
@@ -448,8 +424,10 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   const double *bxp = REAL(biasX), *byp = REAL(biasY);
   const bool useBias = !(oneBias && bxp[0] == 0.0 && byp[0] == 0.0);
 
-  // state[c] is 0 when cell c+1 is unreached, otherwise the 1-based event id
-  std::vector<int> state((size_t) numCell, 0);
+  // state[c] is 0 when cell c+1 is unreached, otherwise the 1-based event id. Swapped in from the
+  // caller's buffer (and back at the end), so the loops below index a local vector.
+  std::vector<int> state;
+  state.swap(stateBuf);
   std::vector<double> size((size_t) nEvent, 0.0);
 
   // rule 9: called after event f reaches cell c (size already updated); at stopAt, freeze the event like maxSize
@@ -907,36 +885,280 @@ List spreadCppEngine(int numCol, int numCell, int directions,
   for (size_t i = 0; i < lateCell.size(); ++i)
     if (state[(size_t) lateCell[i] - 1] > 0) state[(size_t) lateCell[i] - 1] = -state[(size_t) lateCell[i] - 1];
 
-  R_xlen_t n = 0;
-  for (size_t i = 0; i < outId.size(); ++i) if (outId[i] != 0) ++n;   // rule 8: rejected tries are dropped
-  IntegerVector id(n), initialLocus(n), indices(n);
-  LogicalVector active(anyAct ? n : 0);            // empty for a finished spread: nothing is active
-  R_xlen_t w = 0;
+  res.id.clear(); res.initialLocus.clear(); res.indices.clear(); res.active.clear();
   for (size_t i = 0; i < outId.size(); ++i) {
-    if (outId[i] == 0) continue;
-    id[w] = outId[i];
-    initialLocus[w] = loci[outId[i] - 1];
-    indices[w] = outCell[i];
-    if (anyAct) active[w] = state[(size_t) outCell[i] - 1] < 0;
-    ++w;
+    if (outId[i] == 0) continue;                    // rule 8: rejected tries are dropped
+    res.id.push_back(outId[i]);
+    res.initialLocus.push_back(loci[outId[i] - 1]);
+    res.indices.push_back(outCell[i]);
+    if (anyAct) res.active.push_back(state[(size_t) outCell[i] - 1] < 0);   // empty for a finished spread
   }
-  IntegerVector triesOut(rej ? nEvent : 0), fallbackOut(rej ? nEvent : 0), rejectingOut(rej ? nEvent : 0);
-  for (int f = 0; rej && f < nEvent; ++f) {
-    triesOut[f] = tries[(size_t) f]; fallbackOut[f] = fellBack[(size_t) f]; rejectingOut[f] = rejecting[(size_t) f];
+  res.tries.assign(tries.begin(), tries.end());   // all three empty without rule 8
+  res.fallback.assign(fellBack.begin(), fellBack.end());
+  res.rejecting.assign(rejecting.begin(), rejecting.end());
+  res.actCells.assign(actCell.begin(), actCell.end());
+  res.iterations = it;
+  res.cap.assign(cap.begin(), cap.end());
+  res.floor.assign(floorSz.begin(), floorSz.end());
+  res.late.assign(lateCell.begin(), lateCell.end());
+  res.stuck.assign(stuckAt.begin(), stuckAt.end());
+  res.idle.assign(idle.begin(), idle.end());
+  res.capped = capped;
+  state.swap(stateBuf);
+}
+
+// rule 16: a per-event vector's element f, or an empty vector if it is empty
+static NumericVector pickNum(NumericVector x, int f) {
+  return x.size() ? NumericVector::create(x[f]) : NumericVector(0);
+}
+static IntegerVector pickInt(IntegerVector x, int f) {
+  return x.size() ? IntegerVector::create(x[f]) : IntegerVector(0);
+}
+
+// rule 16: the positions of `ev` (1-based events) grouped by event, as CSR arrays: event f's are
+// pos[start[f]] .. pos[start[f + 1] - 1], in their order
+static void groupByEvent(const IntegerVector &ev, int nEvent, const char *what,
+                         std::vector<int> &start, std::vector<int> &pos) {
+  start.assign((size_t) nEvent + 1, 0);
+  const R_xlen_t n = ev.size();
+  for (R_xlen_t i = 0; i < n; ++i) {
+    if (ev[i] < 1 || ev[i] > nEvent) stop("`%s` must be between 1 and length(loci).", what);
+    ++start[(size_t) ev[i]];
   }
-  return List::create(Named("id") = id,
-                      Named("initialLocus") = initialLocus,
-                      Named("indices") = indices,
-                      Named("active") = active,
-                      Named("tries") = triesOut,
-                      Named("fallback") = fallbackOut,
-                      Named("rejecting") = rejectingOut,
-                      Named("actCells") = IntegerVector(actCell.begin(), actCell.end()),
+  for (int f = 0; f < nEvent; ++f) start[(size_t) f + 1] += start[(size_t) f];
+  pos.resize((size_t) n);
+  std::vector<int> fill(start.begin(), start.end() - 1);
+  for (R_xlen_t i = 0; i < n; ++i) pos[(size_t) fill[(size_t) ev[i] - 1]++] = (int) i;
+}
+
+// rule 16: each event spread on its own by spreadCore(), one after another, on one per-cell state
+static List spreadOverlap(int numCol, int numCell, int directions,
+                          IntegerVector loci, NumericVector spreadProb,
+                          NumericVector maxSize, NumericVector minSize, double iterations,
+                          int jumpTries, double jumpMeanDist, int minSizeTries,
+                          IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt,
+                          int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars,
+                          NumericVector persistence, SEXP resume,
+                          NumericVector biasX, NumericVector biasY, bool diagonalCorrection,
+                          const std::vector<int> &sortedLoci) {
+  const int nEvent = (int) loci.size();
+  const R_xlen_t nm = maxSize.size(), nmin = minSize.size(), no = linkOffset.size();
+  if (nm != 1 && nm != nEvent) stop("`maxSize` must be length 1 or one element per starting cell.");
+  if (nmin != 1 && nmin != nEvent) stop("`minSize` must be length 1 or one element per starting cell.");
+  if (no != 1 && no != nEvent) stop("`linkOffset` must be length 1 or one per starting cell.");
+  if (stopEvent.size() != stopCells.size()) stop("`stopEvent` must be the same length as `stopCells`.");
+  const bool useStop = stopCells.size() > 0;
+  if (useStop && stopAt.size() != nEvent) stop("`stopAt` must be one element per starting cell.");
+  std::vector<int> stopStart, stopPos;
+  if (useStop) groupByEvent(stopEvent, nEvent, "stopEvent", stopStart, stopPos);
+
+  const bool resuming = !Rf_isNull(resume);
+  IntegerVector rEvent, rCell, rAct, rActEv, rLate, rLateEv, rTries, rRejecting, rFallback, rIdle;
+  NumericVector rCap, rFloor, rStuck;
+  double it0 = 0.0;
+  std::vector<int> rowStart, rowPos, actStart, actPos, lateStart, latePos;
+  if (resuming) {
+    List r(resume);
+    rEvent = r["event"]; rCell = r["cell"]; rAct = r["active"];
+    rCap = r["cap"]; rFloor = r["floor"];
+    rTries = r["tries"]; rRejecting = r["rejecting"]; rFallback = r["fallback"];
+    if (r.containsElementNamed("late")) rLate = r["late"];
+    if (r.containsElementNamed("stuck")) rStuck = r["stuck"];
+    if (r.containsElementNamed("idle")) rIdle = r["idle"];
+    if (r.containsElementNamed("activeEvent")) rActEv = r["activeEvent"];
+    if (r.containsElementNamed("lateEvent")) rLateEv = r["lateEvent"];
+    it0 = as<double>(r["iterations"]);
+    if (rEvent.size() != rCell.size()) stop("`resume`: `event` and `cell` must be the same length.");
+    if (rActEv.size() != rAct.size() || rLateEv.size() != rLate.size())
+      stop("`resume` with `allowOverlap`: `activeEvent` and `lateEvent` must give the event of each cell of `active` and `late`.");
+    if ((rCap.size() != 0 && rCap.size() != nEvent) || rFloor.size() != rCap.size() ||
+        (rTries.size() != 0 && rTries.size() != nEvent) || rRejecting.size() != rTries.size() ||
+        rFallback.size() != rTries.size() || (rStuck.size() != 0 && rStuck.size() != nEvent) ||
+        (rIdle.size() != 0 && rIdle.size() != nEvent))
+      stop("`resume`: the per-event vectors must be one element per event, or empty.");
+    groupByEvent(rEvent, nEvent, "resume: event", rowStart, rowPos);
+    groupByEvent(rActEv, nEvent, "resume: activeEvent", actStart, actPos);
+    groupByEvent(rLateEv, nEvent, "resume: lateEvent", lateStart, latePos);
+  }
+
+  std::vector<int> state((size_t) numCell, 0);
+  std::vector<int> outId, outLocus, outCell, outActive, actCells, actEvents, late, lateEvents;
+  std::vector<int> tries((size_t) nEvent, 0), fallback((size_t) nEvent, 0), rejecting((size_t) nEvent, 0),
+    idle((size_t) nEvent, 0);
+  std::vector<double> cap((size_t) nEvent), floorSz((size_t) nEvent), stuck((size_t) nEvent, 0.0);
+  bool anyAct = false, anyTries = false, anyStuck = false, anyIdle = false;
+  double it = it0;
+  int capped = 0;
+  // the positions in `v` of event f's elements, from CSR arrays
+  auto subset = [](const IntegerVector &v, const std::vector<int> &start, const std::vector<int> &pos, int f) {
+    IntegerVector out(start[(size_t) f + 1] - start[(size_t) f]);
+    for (int k = start[(size_t) f], j = 0; k < start[(size_t) f + 1]; ++k, ++j) out[j] = v[pos[(size_t) k]];
+    return out;
+  };
+  // rule 13: event f's part of the spread to continue
+  auto resumeOf = [&](int f) {
+    const IntegerVector cell1 = subset(rCell, rowStart, rowPos, f);
+    return List::create(Named("event") = IntegerVector(cell1.size(), 1), Named("cell") = cell1,
+                        Named("active") = subset(rAct, actStart, actPos, f),
+                        Named("late") = subset(rLate, lateStart, latePos, f),
+                        Named("iterations") = it0,
+                        Named("cap") = pickNum(rCap, f), Named("floor") = pickNum(rFloor, f),
+                        Named("tries") = pickInt(rTries, f), Named("rejecting") = pickInt(rRejecting, f),
+                        Named("fallback") = pickInt(rFallback, f), Named("stuck") = pickNum(rStuck, f),
+                        Named("idle") = pickInt(rIdle, f));
+  };
+  // one event's arguments, allocated once and refilled for each event
+  IntegerVector loci1(1), none(0);
+  NumericVector max1(1), min1(1), off1(1);
+  CoreOut o;
+  for (int f = 0; f < nEvent; ++f) {
+    if ((f & 255) == 255) Rcpp::checkUserInterrupt();
+    loci1[0] = loci[f];
+    max1[0] = maxSize[nm == 1 ? 0 : f];
+    min1[0] = minSize[nmin == 1 ? 0 : f];
+    off1[0] = linkOffset[no == 1 ? 0 : f];
+    const bool stops1 = useStop && stopStart[(size_t) f + 1] > stopStart[(size_t) f];
+    const IntegerVector sc1 = stops1 ? subset(stopCells, stopStart, stopPos, f) : none;
+    const IntegerVector se1 = stops1 ? IntegerVector(sc1.size(), 1) : none;
+    const IntegerVector sa1 = stops1 ? IntegerVector::create(stopAt[f]) : none;
+    const RObject res1 = resuming ? RObject(resumeOf(f)) : RObject(R_NilValue);
+    spreadCore(numCol, numCell, directions, loci1, spreadProb, max1, min1, iterations,
+               jumpTries, jumpMeanDist, minSizeTries, sc1, se1, sa1,
+               link, linkPars, off1,
+               checkPars && f == 0,             // the parameters are the same for every event
+               persistence, res1, biasX, biasY, diagonalCorrection, state, sortedLoci, o);
+    for (size_t i = 0; i < o.indices.size(); ++i) {
+      state[(size_t) o.indices[i] - 1] = 0;             // ready for the next event
+      outId.push_back(f + 1);
+      outLocus.push_back(loci[f]);
+      outCell.push_back(o.indices[i]);
+      outActive.push_back(o.active.empty() ? 0 : o.active[i]);
+    }
+    if (!o.active.empty()) anyAct = true;
+    actCells.insert(actCells.end(), o.actCells.begin(), o.actCells.end());
+    actEvents.insert(actEvents.end(), o.actCells.size(), f + 1);
+    late.insert(late.end(), o.late.begin(), o.late.end());
+    lateEvents.insert(lateEvents.end(), o.late.size(), f + 1);
+    if (!o.tries.empty()) {
+      anyTries = true;
+      tries[(size_t) f] = o.tries[0]; fallback[(size_t) f] = o.fallback[0]; rejecting[(size_t) f] = o.rejecting[0];
+    }
+    if (!o.stuck.empty()) { anyStuck = true; stuck[(size_t) f] = o.stuck[0]; }
+    if (!o.idle.empty()) { anyIdle = true; idle[(size_t) f] = o.idle[0]; }
+    cap[(size_t) f] = o.cap[0];
+    floorSz[(size_t) f] = o.floor[0];
+    if (o.iterations > it) it = o.iterations;
+    capped += o.capped;
+  }
+
+  const IntegerVector noneOut(0);
+  return List::create(Named("id") = IntegerVector(outId.begin(), outId.end()),
+                      Named("initialLocus") = IntegerVector(outLocus.begin(), outLocus.end()),
+                      Named("indices") = IntegerVector(outCell.begin(), outCell.end()),
+                      Named("active") = anyAct ? LogicalVector(outActive.begin(), outActive.end()) : LogicalVector(0),
+                      Named("tries") = anyTries ? IntegerVector(tries.begin(), tries.end()) : noneOut,
+                      Named("fallback") = anyTries ? IntegerVector(fallback.begin(), fallback.end()) : noneOut,
+                      Named("rejecting") = anyTries ? IntegerVector(rejecting.begin(), rejecting.end()) : noneOut,
+                      Named("actCells") = IntegerVector(actCells.begin(), actCells.end()),
+                      Named("actEvents") = IntegerVector(actEvents.begin(), actEvents.end()),
                       Named("iterations") = it,
                       Named("cap") = NumericVector(cap.begin(), cap.end()),
                       Named("floor") = NumericVector(floorSz.begin(), floorSz.end()),
-                      Named("late") = IntegerVector(lateCell.begin(), lateCell.end()),
-                      Named("stuck") = NumericVector(stuckAt.begin(), stuckAt.end()),
-                      Named("idle") = IntegerVector(idle.begin(), idle.end()),
+                      Named("late") = IntegerVector(late.begin(), late.end()),
+                      Named("lateEvents") = IntegerVector(lateEvents.begin(), lateEvents.end()),
+                      Named("stuck") = anyStuck ? NumericVector(stuck.begin(), stuck.end()) : NumericVector(0),
+                      Named("idle") = anyIdle ? IntegerVector(idle.begin(), idle.end()) : noneOut,
                       Named("capped") = capped);
+}
+
+//' Stochastic outward spread, in C++
+//'
+//' Internal engine for [spreadCpp()]. See the comments in `src/spread_cpp.cpp`
+//' for the rules it implements and how they differ from [spread()].
+//'
+//' @param numCol Integer; number of raster columns.
+//' @param numCell Integer; total number of raster cells.
+//' @param directions Integer; 4 or 8.
+//' @param loci Integer vector of starting cells, one per event.
+//' @param spreadProb Numeric, length 1 or `numCell`; probability of being spread to.
+//' @param maxSize Numeric, length 1 or `length(loci)`; maximum cells per event.
+//' @param minSize Numeric, length 1 or `length(loci)`; cells each event reaches
+//'   with persistence before the normal rule applies (see rule 6). 0 = none.
+//' @param jumpTries Integer; jump attempts for an event stuck under minSize (rule 7). 0 = none.
+//' @param jumpMeanDist Numeric; mean jump distance in cells (rule 7).
+//' @param minSizeTries Integer; rejections per event before falling back to persistence (rule 8). 0 = none.
+//' @param iterations Integer; maximum number of generations.
+//' @param stopCells Integer vector of stop cells (rule 9); `integer(0)` = none.
+//' @param stopEvent Integer, same length as `stopCells`; the event (1-based index into `loci`) each stop cell belongs to.
+//' @param stopAt Integer, length `length(loci)`; each event stops when it has reached this many of its own stop cells.
+//' @param link Integer; 0 (default) means `spreadProb` is the probability. Above 0, `spreadProb` is a
+//'   linear predictor and `link` the link that turns it into a probability, per cell reached (rule 10):
+//'   1 = power law, 2 = power law with a lower asymptote, 3 = Richards.
+//' @param linkPars Numeric; the link's parameters, in the order of rule 10: either one set
+//'   (length 4, 5 and 4 for links 1, 2 and 3), or one set per cell, column-major (that length times `numCell`).
+//' @param linkOffset Numeric, length 1 or one per starting cell; added to the linear predictor
+//'   of every cell an event probes (event `i` uses element `i`).
+//' @param checkPars Logical; `TRUE` (default) checks `linkPars` (no `NA`; `lower`, `nu` and `pc` or `floor` in range) before the spread.
+//' @param persistence Numeric, length 0 (none), 1 or `numCell`; the probability that an
+//'   active cell stays active (rule 11).
+//' @param resume `NULL` for a new spread; otherwise the spread to continue (rule 13):
+//'   `event` and `cell` (integer, one per reached cell: its event, 1-based into `loci`, and
+//'   cell), `active` (integer; the active cells, in order), `iterations` (generations
+//'   already run), and, per event or of length 0, `cap`, `floor`, `tries`, `rejecting`,
+//'   `fallback`, and optionally `stuck`, `idle` and `late` (integer; cells caught diagonally
+//'   that start spreading a generation late, rule 15, in order). `loci` then holds each event's ignition cell.
+//'   With `allowOverlap`, also `activeEvent` and `lateEvent`: the event (1-based) of each cell of
+//'   `active` and `late`, since a cell can belong to several events.
+//' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.
+//' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 15).
+//' @param allowOverlap Logical; events may reach the same cells, but not a cell twice each (rule 16).
+//'
+//' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
+//'   event, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
+//'   Also `active` (logical, per cell returned; empty when the spread finished), and the state rule 13 resumes from:
+//'   `actCells`, `iterations`, per event `cap`, `floor`, `rejecting` and `stuck` (the
+//'   target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
+//'   `idle` (generations in a row an event under minSize has caught nothing), and `late`
+//'   (rule 15). Also `capped`: how many events rule 6 stopped because they caught nothing
+//'   for 1000 generations. With `allowOverlap`, also `actEvents` and `lateEvents`, the
+//'   event of each cell of `actCells` and `late`.
+//' @keywords internal
+//' @rdname spreadCppEngine
+// [[Rcpp::export]]
+List spreadCppEngine(int numCol, int numCell, int directions,
+                     IntegerVector loci, NumericVector spreadProb,
+                     NumericVector maxSize, NumericVector minSize, double iterations,
+                     int jumpTries, double jumpMeanDist, int minSizeTries,
+                     IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt,
+                     int link = 0, NumericVector linkPars = NumericVector::create(),
+                     NumericVector linkOffset = NumericVector::create(0.0),
+                     bool checkPars = true,
+                     NumericVector persistence = NumericVector::create(),
+                     SEXP resume = R_NilValue,
+                     NumericVector biasX = NumericVector::create(0.0),
+                     NumericVector biasY = NumericVector::create(0.0),
+                     bool diagonalCorrection = false, bool allowOverlap = false) {
+  checkGridCpp(numCol, numCell, directions);
+  std::vector<int> sortedLoci;                     // rule 10: every event's starting cell has p = 1
+  if (link > 0) {
+    sortedLoci.assign(loci.begin(), loci.end());
+    std::sort(sortedLoci.begin(), sortedLoci.end());
+  }
+  if (loci.size() == 0) {
+    IntegerVector e(0);
+    return List::create(Named("id") = e, Named("initialLocus") = e, Named("indices") = e,
+                        Named("tries") = e, Named("fallback") = e);
+  }
+  if (allowOverlap)
+    return spreadOverlap(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations,
+                         jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt,
+                         link, linkPars, linkOffset, checkPars, persistence, resume,
+                         biasX, biasY, diagonalCorrection, sortedLoci);
+  std::vector<int> state((size_t) numCell, 0);
+  CoreOut res;
+  spreadCore(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations,
+             jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt,
+             link, linkPars, linkOffset, checkPars, persistence, resume,
+             biasX, biasY, diagonalCorrection, state, sortedLoci, res);
+  return coreList(res);
 }

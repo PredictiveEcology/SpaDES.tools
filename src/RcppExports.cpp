@@ -119,8 +119,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // spreadCppEngine
-List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt, int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars, NumericVector persistence, SEXP resume, NumericVector biasX, NumericVector biasY, bool diagonalCorrection);
-RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP, SEXP linkSEXP, SEXP linkParsSEXP, SEXP linkOffsetSEXP, SEXP checkParsSEXP, SEXP persistenceSEXP, SEXP resumeSEXP, SEXP biasXSEXP, SEXP biasYSEXP, SEXP diagonalCorrectionSEXP) {
+List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt, int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars, NumericVector persistence, SEXP resume, NumericVector biasX, NumericVector biasY, bool diagonalCorrection, bool allowOverlap);
+RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP, SEXP linkSEXP, SEXP linkParsSEXP, SEXP linkOffsetSEXP, SEXP checkParsSEXP, SEXP persistenceSEXP, SEXP resumeSEXP, SEXP biasXSEXP, SEXP biasYSEXP, SEXP diagonalCorrectionSEXP, SEXP allowOverlapSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -147,7 +147,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< NumericVector >::type biasX(biasXSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type biasY(biasYSEXP);
     Rcpp::traits::input_parameter< bool >::type diagonalCorrection(diagonalCorrectionSEXP);
-    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection));
+    Rcpp::traits::input_parameter< bool >::type allowOverlap(allowOverlapSEXP);
+    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection, allowOverlap));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -161,7 +162,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_SpaDES_tools_pointDistanceOneCpp", (DL_FUNC) &_SpaDES_tools_pointDistanceOneCpp, 6},
     {"_SpaDES_tools_runifC", (DL_FUNC) &_SpaDES_tools_runifC, 1},
     {"_SpaDES_tools_linkProbCpp", (DL_FUNC) &_SpaDES_tools_linkProbCpp, 3},
-    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 23},
+    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 24},
     {NULL, NULL, 0}
 };
 

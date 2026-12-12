@@ -30,7 +30,8 @@ spreadCppEngine(
   resume = NULL,
   biasX = as.numeric(c(0)),
   biasY = as.numeric(c(0)),
-  diagonalCorrection = FALSE
+  diagonalCorrection = FALSE,
+  allowOverlap = FALSE
 )
 }
 \arguments{
@@ -85,11 +86,15 @@ active cell stays active (rule 11).}
 cell), \code{active} (integer; the active cells, in order), \code{iterations} (generations
 already run), and, per event or of length 0, \code{cap}, \code{floor}, \code{tries}, \code{rejecting},
 \code{fallback}, and optionally \code{stuck}, \code{idle} and \code{late} (integer; cells caught diagonally
-that start spreading a generation late, rule 15, in order). \code{loci} then holds each event's ignition cell.}
+that start spreading a generation late, rule 15, in order). \code{loci} then holds each event's ignition cell.
+With \code{allowOverlap}, also \code{activeEvent} and \code{lateEvent}: the event (1-based) of each cell of
+\code{active} and \code{late}, since a cell can belong to several events.}
 
 \item{biasX, biasY}{Numeric, length 1 or \code{numCell}: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.}
 
 \item{diagonalCorrection}{Logical; distance-correct diagonal draws (rule 15).}
+
+\item{allowOverlap}{Logical; events may reach the same cells, but not a cell twice each (rule 16).}
 }
 \value{
 Numeric, the probability of each \code{x}.
@@ -101,7 +106,8 @@ Also \code{active} (logical, per cell returned; empty when the spread finished),
 target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
 \code{idle} (generations in a row an event under minSize has caught nothing), and \code{late}
 (rule 15). Also \code{capped}: how many events rule 6 stopped because they caught nothing
-for 1000 generations.
+for 1000 generations. With \code{allowOverlap}, also \code{actEvents} and \code{lateEvents}, the
+event of each cell of \code{actCells} and \code{late}.
 }
 \description{
 Internal engine for \code{\link[=spreadCpp]{spreadCpp()}}. See the comments in \code{src/spread_cpp.cpp}

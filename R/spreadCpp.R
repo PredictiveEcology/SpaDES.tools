@@ -19,7 +19,8 @@ utils::globalVariables(c("id"))
 #' * **A cell belongs to exactly one event, and is never spread to twice.** Once
 #'   a cell has caught it is never reconsidered. Active cells are visited in a
 #'   random order within a generation, so when two events reach the same cell
-#'   neither is systematically favoured.
+#'   neither is systematically favoured. With `allowOverlap = TRUE` this holds
+#'   per event instead: events do not block each other (see `allowOverlap`).
 #' * **An event stops at its own `maxSize` and never exceeds it.** [spread()] adds
 #'   a whole generation and then randomly drops the excess; `spreadCpp()` stops
 #'   on the boundary, which lands on `maxSize` exactly.
@@ -36,8 +37,6 @@ utils::globalVariables(c("id"))
 #' being silently ignored**:
 #'
 #' \describe{
-#'   \item{`allowOverlap`}{Not supported. Events never overlap; a cell belongs to
-#'     one event.}
 #'   \item{`returnDistances`, `circle`, `circleMaxRadius`}{Not supported. No
 #'     distances are computed and spread is not constrained to a disc.}
 #'   \item{`asymmetry`, `asymmetryAngle`}{Not supported. Use the wind and
@@ -246,6 +245,21 @@ utils::globalVariables(c("id"))
 #'   north components). Added to whatever the wind and slope arguments give. Pass
 #'   these, and leave the wind and slope arguments at their defaults, to build the
 #'   bias once and reuse it across many calls, e.g. in a fitting loop.
+#' @param allowOverlap Logical, default `FALSE`. With `TRUE`, events do not
+#'   interact: an event never reaches a cell twice, but it may reach a cell that
+#'   another event has reached, as in [spread()] and [spread2()] with
+#'   `allowOverlap = TRUE`. Each event then spreads as if it were the only one,
+#'   with all the other arguments applied to it as usual, and the output has one
+#'   row per event and cell, so a cell can appear under several `id`s. Two events
+#'   given the same starting cell both spread. The events are run one after
+#'   another, so for the same seed the cells reached differ from those of
+#'   `FALSE`, except with a single event, which reaches the same cells either
+#'   way. With `link`, the starting cells of every event have probability 1, as
+#'   without overlap. With `stopCells`, each event that has stop cells costs one
+#'   pass over the landscape. A spread with overlapping events continues (with
+#'   `spreadState`) only with `allowOverlap = TRUE`; because the events run one
+#'   after another, a spread of several events continued this way reaches other
+#'   cells than one call for the same seed (with the same probabilities).
 #' @param diagonalCorrection Logical, default `FALSE`. With 8 `directions`, a
 #'   diagonal neighbour is `sqrt(2)` cell widths away but is reached in one
 #'   generation, like an orthogonal one, so events run ahead along the diagonals
@@ -310,8 +324,11 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                       spreadState = NULL,
                       windSpeed = 0, windDir = 0, windCoef = 0,
                       elevation = NULL, slopeCoef = 0,
-                      biasX = 0, biasY = 0, diagonalCorrection = FALSE) {
+                      biasX = 0, biasY = 0, diagonalCorrection = FALSE,
+                      allowOverlap = FALSE) {
   numCell <- as.integer(terra::ncell(landscape))
+  if (!(isTRUE(allowOverlap) || isFALSE(allowOverlap)))
+    stop("`allowOverlap` must be TRUE or FALSE.")
   numCol <- as.integer(terra::ncol(landscape))
 
   resume <- list()
@@ -319,6 +336,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     if (!missing(loci) && !is.null(loci))
       stop("Give `loci` or `spreadState`, not both: a resumed spread continues the events in `spreadState`.")
     resume <- .spreadCppResume(spreadState)
+    if (!allowOverlap && anyDuplicated(resume$cell))
+      stop("`spreadState` has cells reached by more than one event: continue it with `allowOverlap = TRUE`.")
     loci <- resume$loci
     eventIds <- resume$ids
     resume$loci <- resume$ids <- NULL
@@ -433,7 +452,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                     linkOffset = as.numeric(linkOffset), checkPars = isTRUE(checkLinkPars),
                     persistence = persistence, resume = if (length(resume)) resume,
                     biasX = bias$x, biasY = bias$y,
-                    diagonalCorrection = isTRUE(diagonalCorrection))
+                    diagonalCorrection = isTRUE(diagonalCorrection),
+                    allowOverlap = allowOverlap)
   if (is.null(spreadProbLater)) {
     out <- engine(spreadProb, iterations, resume)
   } else if (length(resume) && resume$iterations >= 1) {
@@ -448,7 +468,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                     list(event = out$id, cell = out$indices, active = out$actCells,
                          iterations = out$iterations, cap = out$cap, floor = out$floor,
                          tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                         late = out$late, stuck = out$stuck, idle = out$idle))
+                         late = out$late, stuck = out$stuck, idle = out$idle,
+                         activeEvent = out$actEvents, lateEvent = out$lateEvents))
       out$capped <- out$capped + capped
     }
   }
@@ -466,13 +487,18 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
                         data.table::data.table(id = if (length(resume)) eventIds else seq_along(loci),
                                                tries = out$tries,
                                                fallback = as.logical(out$fallback)))
-  if (length(out$actCells) || length(out$late))  # stopped by `iterations`: what a resume needs (rule 13)
-    data.table::setattr(dt, "spreadCppState",
-                        list(id = if (length(resume)) eventIds else seq_along(loci),
-                             initialLocus = loci, iterations = out$iterations,
-                             active = out$actCells, cap = out$cap, floor = out$floor,
-                             tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
-                             late = out$late, stuck = out$stuck, idle = out$idle))
+  if (length(out$actCells) || length(out$late)) {  # stopped by `iterations`: what a resume needs (rule 13)
+    st <- list(id = if (length(resume)) eventIds else seq_along(loci),
+               initialLocus = loci, iterations = out$iterations,
+               active = out$actCells, cap = out$cap, floor = out$floor,
+               tries = out$tries, rejecting = out$rejecting, fallback = out$fallback,
+               late = out$late, stuck = out$stuck, idle = out$idle)
+    if (allowOverlap) {             # rule 16: a cell can be active in several events
+      st$activeEvent <- out$actEvents
+      st$lateEvent <- out$lateEvents
+    }
+    data.table::setattr(dt, "spreadCppState", st)
+  }
   dt[]
 }
 
@@ -493,7 +519,18 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
     identical(as.integer(st$initialLocus), as.integer(loci)) &&
     setequal(c(st$active, st$late), spreadState$indices[spreadState$active])
   none <- numeric()
-  list(loci = loci, ids = ids, event = event, cell = as.integer(spreadState$indices),
+  cell <- as.integer(spreadState$indices)
+  ## the event of each active and late cell, which only `allowOverlap` needs (a cell can be in
+  ## several events); a state without them is from a spread without overlap, where a cell's
+  ## row gives its event
+  if (ok) {
+    activeEvent <- st$activeEvent %||% event[match(st$active, cell)]
+    lateEvent <- st$lateEvent %||% event[match(st$late, cell)]
+  } else {
+    activeEvent <- event[spreadState$active]
+    lateEvent <- integer()
+  }
+  list(loci = loci, ids = ids, event = event, cell = cell,
        active = if (ok) as.integer(st$active) else as.integer(spreadState$indices[spreadState$active]),
        iterations = if (ok) as.numeric(st$iterations) else 1,
        cap = if (ok) as.numeric(st$cap) else none, floor = if (ok) as.numeric(st$floor) else none,
@@ -502,7 +539,8 @@ spreadCpp <- function(landscape, loci, spreadProb, maxSize = Inf,
        fallback = if (ok) as.integer(st$fallback) else integer(),
        late = if (ok) as.integer(st$late) else integer(),
        stuck = if (ok) as.numeric(st$stuck) else none,
-       idle = if (ok) as.integer(st$idle) else integer())
+       idle = if (ok) as.integer(st$idle) else integer(),
+       activeEvent = as.integer(activeEvent), lateEvent = as.integer(lateEvent))
 }
 
 ## The links of spreadCpp(link =): their parameters, in the order spreadCppEngine() takes them.
@@ -709,7 +747,8 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
 .spreadCppPassArgs <- function()
   .pkgEnv$spreadCppPassArgs %||% (.pkgEnv$spreadCppPassArgs <- setdiff(
     names(formals(spreadCpp)),
-    c("landscape", "loci", "spreadProb", "maxSize", "directions", "iterations", "spreadState")))
+    c("landscape", "loci", "spreadProb", "maxSize", "directions", "iterations", "spreadState",
+      "allowOverlap")))
 
 ## The spreadCpp() arguments in `dots`, a caller's list(...). When the call is not going to
 ## spreadCpp() (`toCpp` FALSE), they cannot take effect: warn once per session.
@@ -746,7 +785,7 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
 .spreadViaCpp <- function(landscape, loci, spreadProb, maxSize, exactSizes,
                           directions, iterations, returnIndices, cppArgs = list(),
                           persistence = 0, mask = NA, spreadProbLater = NA_real_,
-                          spreadState = NA) {
+                          spreadState = NA, allowOverlap = FALSE) {
   resume <- .notNA(spreadState)
   if (!resume && anyNA(loci)) loci <- middlePixel(landscape)
   ## as spread(): an all-NA maxSize is no cap, and a fractional one is rounded down
@@ -770,19 +809,25 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
   args <- list(landscape, spreadProb = spreadProb, maxSize = maxSize,
                minSize = if (isTRUE(exactSizes)) maxSize else 0, minSizeTries = 0L,
                directions = directions, iterations = iterations,
-               persistence = persistence, spreadProbLater = spreadProbLater)
+               persistence = persistence, spreadProbLater = spreadProbLater,
+               allowOverlap = allowOverlap)
   if (resume) args$spreadState <- spreadState else args$loci <- loci
   args[names(cppArgs)] <- cppArgs              # the caller's spreadCpp() arguments win
   out <- do.call(spreadCpp, args)
   if (returnIndices == 1) return(out)
   if (returnIndices == 2) return(out$indices)
   landscape[] <- 0
+  if (allowOverlap) {
+    ## as spread(): a cell holds the sum of the ids of the events that reached it
+    out <- out[, list(id = sum(id)), by = "indices"]
+  }
   landscape[out$indices] <- out$id
   landscape
 }
 
 .spread2ViaCpp <- function(landscape, start, spreadProb, asRaster, maxSize, exactSize,
-                           directions, iterations, maxRetriesPerID, cppArgs = list()) {
+                           directions, iterations, maxRetriesPerID, cppArgs = list(),
+                           allowOverlap = FALSE) {
   if (!is.null(exactSize) && "minSize" %in% names(cppArgs))
     stop("spread2(): give `exactSize` or `minSize`, not both.")
   if (!is.null(exactSize)) maxSize <- exactSize
@@ -793,7 +838,7 @@ spreadShapeCheck <- function(spreadProb = 0.3, diagonalCorrection = FALSE,
   ## spread2() jumps on every 10th of its `maxRetriesPerID` retries
   args <- list(landscape, spreadProb = spreadProb, maxSize = maxSize,
                minSize = minSize, minSizeTries = 0L, jumpTries = maxRetriesPerID %/% 10,
-               directions = directions, iterations = iterations)
+               directions = directions, iterations = iterations, allowOverlap = allowOverlap)
   if (data.table::is.data.table(start)) {
     ## an earlier call's output, to continue: spreadCpp()'s `spreadState`, with its events'
     ## ids (the order of the first call's `start`) from the state it carries

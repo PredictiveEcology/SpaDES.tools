@@ -141,7 +141,10 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' function's for the same seed (see [spreadCpp()]). A call using an argument
 #' `spreadCpp()` does not support runs this function as usual, with a message
 #' once per session. `exactSizes = TRUE` becomes `minSize = maxSize` with
-#' `minSizeTries = 0`; a raster return is supported only with `id = TRUE`.
+#' `minSizeTries = 0`; a raster return is supported only with `id = TRUE`, or
+#' with `allowOverlap = TRUE`, where as in this function each cell holds the sum
+#' of the ids of the events that reached it. `allowOverlap = TRUE` is
+#' `spreadCpp()`'s `allowOverlap`, so each event spreads as if it were alone.
 #' A `mask` becomes `NA` in `spreadProb` and `spreadProbLater`. As in this
 #' function, an all-`NA` `maxSize` means no size limit, and `maxSize` is rounded
 #' down to whole cells.
@@ -152,8 +155,9 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #' continuing a spread was wrong with `persistence`, `spreadProbLater`,
 #' `stopRule`, `circle`, `exactSizes` and a single `maxSize` for several fires;
 #' `spreadCpp()` continues it exactly, so for the same seed one call and the same
-#' spread in several calls burn the same cells. A call with `spreadState` and an
-#' argument `spreadCpp()` does not support (`stopRule`, `circle`, `allowOverlap`,
+#' spread in several calls burn the same cells. Without the option, a call with
+#' `allowOverlap = TRUE` and `iterations` runs this function. A call with `spreadState` and an
+#' argument `spreadCpp()` does not support (`stopRule`, `circle`,
 #' `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`, `id = FALSE`
 #' with a raster return, a `maxSize` below 1) is an error: use [spread2()], which
 #' continues a spread with these. A call with `iterations` below its default and
@@ -417,12 +421,14 @@ spread <- function(
   ## maxSize and exactSizes. Other calls go to spreadCpp() with the option set.
   resume <- .notNA(spreadState)
   partWay <- !isTRUE(iterations >= 1e6L)
+  overlap <- isTRUE(as.logical(allowOverlap))
   unsupported <- c(
     returnDistances = isTRUE(returnDistances),
     circle = isTRUE(circle), stopRule = .notNA(stopRule),
-    allowOverlap = isTRUE(allowOverlap), asymmetry = .notNA(asymmetry),
+    asymmetry = .notNA(asymmetry),
     neighProbs = !is.null(neighProbs), relativeSpreadProb = isTRUE(relativeSpreadProb),
-    `id = FALSE` = returnIndices == 0 && !isTRUE(id),
+    ## with overlap, the raster holds the sum of the ids either way
+    `id = FALSE` = returnIndices == 0 && !isTRUE(id) && !overlap,
     `duplicated loci` = !resume && anyDuplicated(loci) > 0,
     `maxSize < 1` = any(maxSize < 1, na.rm = TRUE)
   )
@@ -431,7 +437,10 @@ spread <- function(
     stop("spread() continues a spread (`spreadState`) with spreadCpp(), which does not support ",
          paste0("`", unsupported, "`", collapse = ", "), ". Use spread2(), which can continue a ",
          "spread with these (see ?spread2, `start`).", call. = FALSE)
-  toCpp <- if (resume || partWay) !length(unsupported) else .useSpreadCpp("spread", unsupported)
+  ## a part-way call with `allowOverlap` goes to spreadCpp() only with the option: this function's
+  ## own algorithm had no trouble with it, so its results do not change without the option
+  toCpp <- if (resume || (partWay && !overlap)) !length(unsupported) else
+    .useSpreadCpp("spread", unsupported)
   ## without a stopRule, `...` can hold spreadCpp() arguments (with one, it holds the stopRule's
   ## variables, and the call cannot go to spreadCpp())
   cppArgs <- if (...length() && !.notNA(stopRule)) .spreadCppDots("spread", list(...), toCpp)
@@ -442,7 +451,8 @@ spread <- function(
     return(.spreadViaCpp(landscape, loci, spreadProb, maxSize, exactSizes,
                          directions, iterations, returnIndices, as.list(cppArgs),
                          persistence = persistence, mask = mask,
-                         spreadProbLater = spreadProbLater, spreadState = spreadState))
+                         spreadProbLater = spreadProbLater, spreadState = spreadState,
+                         allowOverlap = overlap))
   }
   ## `skipChecks` is what spread2() and spread3() call this, and passing that
   ## name here used to be silently inert -- it went into `...`, and every call

@@ -32,7 +32,8 @@ spreadCpp(
   slopeCoef = 0,
   biasX = 0,
   biasY = 0,
-  diagonalCorrection = FALSE
+  diagonalCorrection = FALSE,
+  allowOverlap = FALSE
 )
 }
 \arguments{
@@ -215,6 +216,22 @@ results differ from \code{FALSE}. See \code{\link[=spreadShapeCheck]{spreadShape
 remaining anisotropy, which it roughly halves at moderate to high \code{spreadProb}.
 An event still below its \code{minSize} without \code{minSizeTries} spreads from all its
 cells every generation, so its catches are not delayed.}
+
+\item{allowOverlap}{Logical, default \code{FALSE}. With \code{TRUE}, events do not
+interact: an event never reaches a cell twice, but it may reach a cell that
+another event has reached, as in \code{\link[=spread]{spread()}} and \code{\link[=spread2]{spread2()}} with
+\code{allowOverlap = TRUE}. Each event then spreads as if it were the only one,
+with all the other arguments applied to it as usual, and the output has one
+row per event and cell, so a cell can appear under several \code{id}s. Two events
+given the same starting cell both spread. The events are run one after
+another, so for the same seed the cells reached differ from those of
+\code{FALSE}, except with a single event, which reaches the same cells either
+way. With \code{link}, the starting cells of every event have probability 1, as
+without overlap. With \code{stopCells}, each event that has stop cells costs one
+pass over the landscape. A spread with overlapping events continues (with
+\code{spreadState}) only with \code{allowOverlap = TRUE}; because the events run one
+after another, a spread of several events continued this way reaches other
+cells than one call for the same seed (with the same probabilities).}
 }
 \value{
 A \code{data.table} keyed on \code{id}, with integer columns \code{id},
@@ -249,7 +266,8 @@ cell with \code{k} active neighbours therefore catches with probability
 \item \strong{A cell belongs to exactly one event, and is never spread to twice.} Once
 a cell has caught it is never reconsidered. Active cells are visited in a
 random order within a generation, so when two events reach the same cell
-neither is systematically favoured.
+neither is systematically favoured. With \code{allowOverlap = TRUE} this holds
+per event instead: events do not block each other (see \code{allowOverlap}).
 \item \strong{An event stops at its own \code{maxSize} and never exceeds it.} \code{\link[=spread]{spread()}} adds
 a whole generation and then randomly drops the excess; \code{spreadCpp()} stops
 on the boundary, which lands on \code{maxSize} exactly.
@@ -269,8 +287,6 @@ size cap -- and takes only the arguments listed above. Every other argument
 being silently ignored}:
 
 \describe{
-\item{\code{allowOverlap}}{Not supported. Events never overlap; a cell belongs to
-one event.}
 \item{\code{returnDistances}, \code{circle}, \code{circleMaxRadius}}{Not supported. No
 distances are computed and spread is not constrained to a disc.}
 \item{\code{asymmetry}, \code{asymmetryAngle}}{Not supported. Use the wind and
