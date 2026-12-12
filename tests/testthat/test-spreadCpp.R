@@ -167,7 +167,7 @@ test_that("spread()'s unsupported arguments are rejected, not silently ignored",
   ## comes from spreadCpp() having no `...`, so a typo or a carried-over argument
   ## cannot quietly change the model.
   unsupported <- list(
-    allowOverlap = TRUE, returnDistances = TRUE, circle = TRUE,
+    returnDistances = TRUE, circle = TRUE,
     circleMaxRadius = 10, asymmetry = 2, asymmetryAngle = 90,
     neighProbs = c(0.7, 0.3), relativeSpreadProb = TRUE,
     stopRule = function(...) TRUE, stopRuleBehavior = "excludePixel",

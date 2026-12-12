@@ -172,8 +172,11 @@ linkProbCpp <- function(link, x, linkPars) {
 #'   already run), and, per event or of length 0, `cap`, `floor`, `tries`, `rejecting`,
 #'   `fallback`, and optionally `stuck`, `idle` and `late` (integer; cells caught diagonally
 #'   that start spreading a generation late, rule 15, in order). `loci` then holds each event's ignition cell.
+#'   With `allowOverlap`, also `activeEvent` and `lateEvent`: the event (1-based) of each cell of
+#'   `active` and `late`, since a cell can belong to several events.
 #' @param biasX,biasY Numeric, length 1 or `numCell`: logit-scale directional bias vector (east, north) at each cell (rule 14). 0 = isotropic.
 #' @param diagonalCorrection Logical; distance-correct diagonal draws (rule 15).
+#' @param allowOverlap Logical; events may reach the same cells, but not a cell twice each (rule 16).
 #'
 #' @return A list of three integer vectors: `id`, `initialLocus`, `indices`; and, per
 #'   event, `tries` (rejected attempts, rule 8) and `fallback` (1 if it fell back to rules 6-7).
@@ -182,10 +185,11 @@ linkProbCpp <- function(link, x, linkPars) {
 #'   target of an event rule 6 stopped, which a rejected try can restart; 0 if none) and
 #'   `idle` (generations in a row an event under minSize has caught nothing), and `late`
 #'   (rule 15). Also `capped`: how many events rule 6 stopped because they caught nothing
-#'   for 1000 generations.
+#'   for 1000 generations. With `allowOverlap`, also `actEvents` and `lateEvents`, the
+#'   event of each cell of `actCells` and `late`.
 #' @keywords internal
 #' @rdname spreadCppEngine
-spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE, persistence = as.numeric( c()), resume = NULL, biasX = as.numeric( c(0.0)), biasY = as.numeric( c(0.0)), diagonalCorrection = FALSE) {
-    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection)
+spreadCppEngine <- function(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link = 0L, linkPars = as.numeric( c()), linkOffset = as.numeric( c(0.0)), checkPars = TRUE, persistence = as.numeric( c()), resume = NULL, biasX = as.numeric( c(0.0)), biasY = as.numeric( c(0.0)), diagonalCorrection = FALSE, allowOverlap = FALSE) {
+    .Call(`_SpaDES_tools_spreadCppEngine`, numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection, allowOverlap)
 }
 

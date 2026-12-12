@@ -344,3 +344,71 @@ test_that("option on: spread() and spread2() check spreadProb before going to sp
                           asRaster = FALSE, link = "richards",
                           linkPars = c(pc = 0.2, lower = 0, nu = 1, B = 1)))
 })
+
+test_that("option on: allowOverlap = TRUE goes to spreadCpp(), in each function's shape", {
+  testInit(c("terra", "data.table", "withr"))
+  .pkgEnv$spreadCppFallbackMessaged <- NULL
+  withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
+  ras <- mkRasOpt(20L)
+  loci <- c(205L, 207L)
+  withr::local_options(spades.useSpreadCpp = TRUE)
+
+  ## spread2(): the shape of its own overlap output, one row per event and cell
+  for (ao in list(TRUE, 1)) {
+    expect_no_message(
+      out <- spread2(ras, start = loci, spreadProb = 1, iterations = 2, allowOverlap = ao,
+                     asRaster = FALSE)
+    )
+    expect_identical(names(out), c("initialPixels", "pixels", "state"))
+    expect_false(is.null(attr(out, "spreadCppState")))
+    expect_identical(out[, .N, by = "initialPixels"]$N, c(25L, 25L))
+    expect_identical(sum(out$state == "activeSource"), 32L)
+    expect_gt(sum(duplicated(out$pixels)), 0L)
+  }
+  ## continued from its output, as from spread2()'s own
+  out <- spread2(ras, start = out, spreadProb = 1, iterations = 1, allowOverlap = TRUE,
+                 asRaster = FALSE)
+  expect_identical(out[, .N, by = "initialPixels"]$N, c(49L, 49L))
+  r <- spread2(ras, start = loci, spreadProb = 1, iterations = 1, allowOverlap = TRUE)
+  expect_identical(nrow(attr(r, "pixel")), 18L)
+  expect_identical(sum(!is.na(terra::values(r, mat = FALSE))), 15L)
+
+  ## spread(): indices, cells, and a raster with the sum of the ids of the events in a cell
+  out <- spread(ras, loci = loci, spreadProb = 1, iterations = 1, allowOverlap = TRUE,
+                returnIndices = TRUE)
+  expect_false(is.null(attr(out, "spreadCppState")))
+  expect_identical(out[, .N, by = "id"]$N, c(9L, 9L))
+  wh <- spread(ras, loci = loci, spreadProb = 1, iterations = 1, allowOverlap = TRUE,
+               returnIndices = 2)
+  expect_identical(sort(wh), sort(out$indices))
+  for (id in c(TRUE, FALSE)) {
+    r <- spread(ras, loci = loci, spreadProb = 1, iterations = 1, allowOverlap = TRUE, id = id)
+    v <- terra::values(r, mat = FALSE)
+    expect_identical(sort(unique(v)), c(0, 1, 2, 3))
+    expect_identical(sum(v == 3), 3L)        # the column between the two starting cells
+  }
+  ## other values of spread2()'s allowOverlap overlap within an event too: its own algorithm
+  for (ao in list(2, 3, NA, 1L)) {
+    .pkgEnv$spreadCppFallbackMessaged <- NULL
+    expect_message(
+      out <- spread2(ras, start = loci, spreadProb = 1, iterations = 2, allowOverlap = ao,
+                     asRaster = FALSE),
+      "allowOverlap other than 0 or 1"
+    )
+    expect_false(is.null(attr(out, "spreadState")))
+  }
+})
+
+test_that("option off: spread() with allowOverlap and iterations runs its own algorithm", {
+  testInit(c("terra", "data.table", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE)
+  ras <- mkRasOpt(20L)
+  out <- spread(ras, loci = c(205L, 207L), spreadProb = 1, iterations = 2, allowOverlap = TRUE,
+                returnIndices = TRUE)
+  expect_null(attr(out, "spreadCppState"))
+  expect_type(out$indices, "double")
+  ## but its output continues in spreadCpp(), which can now continue an overlapping spread
+  out2 <- spread(ras, spreadProb = 1, iterations = 1, allowOverlap = TRUE, spreadState = out,
+                 returnIndices = TRUE)
+  expect_identical(out2[, .N, by = "id"]$N, c(49L, 49L))
+})

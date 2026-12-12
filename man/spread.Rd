@@ -372,7 +372,10 @@ converted, so existing code runs unchanged. Results differ from this
 function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call using an argument
 \code{spreadCpp()} does not support runs this function as usual, with a message
 once per session. \code{exactSizes = TRUE} becomes \code{minSize = maxSize} with
-\code{minSizeTries = 0}; a raster return is supported only with \code{id = TRUE}.
+\code{minSizeTries = 0}; a raster return is supported only with \code{id = TRUE}, or
+with \code{allowOverlap = TRUE}, where as in this function each cell holds the sum
+of the ids of the events that reached it. \code{allowOverlap = TRUE} is
+\code{spreadCpp()}'s \code{allowOverlap}, so each event spreads as if it were alone.
 A \code{mask} becomes \code{NA} in \code{spreadProb} and \code{spreadProbLater}. As in this
 function, an all-\code{NA} \code{maxSize} means no size limit, and \code{maxSize} is rounded
 down to whole cells.
@@ -383,8 +386,9 @@ which stops part-way so it can be continued. This function's own way of
 continuing a spread was wrong with \code{persistence}, \code{spreadProbLater},
 \code{stopRule}, \code{circle}, \code{exactSizes} and a single \code{maxSize} for several fires;
 \code{spreadCpp()} continues it exactly, so for the same seed one call and the same
-spread in several calls burn the same cells. A call with \code{spreadState} and an
-argument \code{spreadCpp()} does not support (\code{stopRule}, \code{circle}, \code{allowOverlap},
+spread in several calls burn the same cells. Without the option, a call with
+\code{allowOverlap = TRUE} and \code{iterations} runs this function. A call with \code{spreadState} and an
+argument \code{spreadCpp()} does not support (\code{stopRule}, \code{circle},
 \code{returnDistances}, \code{asymmetry}, \code{neighProbs}, \code{relativeSpreadProb}, \code{id = FALSE}
 with a raster return, a \code{maxSize} below 1) is an error: use \code{\link[=spread2]{spread2()}}, which
 continues a spread with these. A call with \code{iterations} below its default and

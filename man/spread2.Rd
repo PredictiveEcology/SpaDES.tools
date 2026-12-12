@@ -382,6 +382,10 @@ function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call
 \code{spreadCpp()} does not support runs this function as usual, with a message
 once per session. \code{exactSize} becomes \code{minSize = maxSize} with
 \code{minSizeTries = 0}, and \code{jumpTries = maxRetriesPerID \%/\% 10}.
+\code{allowOverlap = 1} (or \code{TRUE}) is \code{spreadCpp()}'s \code{allowOverlap}: each event
+spreads as if it were alone, and a spread of several events continued from
+its output reaches other cells than one call for the same seed (see
+\code{\link[=spreadCpp]{spreadCpp()}}); other values of \code{allowOverlap} run this function.
 A call with \code{iterations} below its default stops part-way, with the cells
 that would spread next \code{"activeSource"}; given back as \code{start}, its output
 (or the raster) continues the spread in \code{spreadCpp()}, which for the same
