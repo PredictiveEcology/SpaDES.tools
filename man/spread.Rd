@@ -158,7 +158,8 @@ See details. This is still experimental.
 \strong{Use with caution.}}
 
 \item{asymmetryAngle}{A numeric indicating the angle in degrees (0 is "up",
-as in North on a map), that describes which way the \code{asymmetry} is.}
+as in North on a map), that describes which way the \code{asymmetry} is.
+Required when \code{asymmetry} is given.}
 
 \item{quick}{Logical. If \code{TRUE}, then several potentially time consuming
 checking (such as \code{inRange}) will be skipped.
