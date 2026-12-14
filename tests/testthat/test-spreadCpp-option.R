@@ -85,7 +85,7 @@ test_that("option on: an unsupported argument falls back, with one message", {
   )
   expect_false(is.null(attr(out, "spreadState")))
   expect_silent(spread(ras, loci = 1830L, spreadProb = 0.2, asymmetry = 2,
-                       returnIndices = TRUE))
+                       asymmetryAngle = 90, returnIndices = TRUE))
 })
 
 test_that("option on: spread2 with iterations below the default goes to spreadCpp(), resumable exactly", {
@@ -304,7 +304,8 @@ test_that("spreadCpp() arguments that cannot take effect are ignored with a warn
   .pkgEnv$spreadCppFallbackMessaged <- TRUE
   withr::defer(.pkgEnv$spreadCppFallbackMessaged <- NULL)
   expect_warning(withr::with_seed(1, spread(ras, loci = loci, spreadProb = 0.2, asymmetry = 2,
-                                            returnIndices = TRUE, minSize = 40)), "ignored")
+                                            asymmetryAngle = 90, returnIndices = TRUE,
+                                            minSize = 40)), "ignored")
 
   ## with a stopRule, `...` holds the stopRule's variables, not spreadCpp() arguments
   .pkgEnv$spreadCppArgsWarned <- NULL

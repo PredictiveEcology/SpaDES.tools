@@ -135,7 +135,8 @@ Use with caution.}
 
 \item{asymmetryAngle}{A numeric, \code{SpatRaster} or \code{RasterLayer} indicating the angle in degrees
 (0 is "up", as in North on a map),
-that describes which way the \code{asymmetry} is.}
+that describes which way the \code{asymmetry} is.
+Required when \code{asymmetry} is given.}
 
 \item{allowOverlap}{\code{numeric} (\code{logical} will work for backwards compatibility).
 See details.  Default is 0, i.e., no overlapping.}

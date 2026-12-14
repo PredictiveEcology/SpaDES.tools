@@ -215,6 +215,7 @@ utils::globalVariables(c(
 #' @param asymmetryAngle A numeric, `SpatRaster` or `RasterLayer` indicating the angle in degrees
 #'                      (0 is "up", as in North on a map),
 #'                      that describes which way the `asymmetry` is.
+#'                      Required when `asymmetry` is given.
 #' @param allowOverlap `numeric` (`logical` will work for backwards compatibility).
 #'                     See details.  Default is 0, i.e., no overlapping.
 #'
@@ -496,6 +497,10 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       checkNumeric(asymmetryAngle, 0, 360, min.len = 1, max.len = 1),
       checkMultiClass(asymmetryAngle,  c("RasterLayer", "SpatRaster"))
     )
+    if (.notNA(asymmetry) && !.notNA(asymmetryAngle)) {
+      ## without an angle every spread probability is NA, and the spread stops at once
+      stop("asymmetry needs asymmetryAngle.")
+    }
     qassert(directions, "N1[4,8]")
     qassert(iterations, "N1[0,Inf]")
     qassert(circle, "B")

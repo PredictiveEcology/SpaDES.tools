@@ -296,6 +296,7 @@ utils::globalVariables(c(".", ".I", "dists", "dup", "id", "indices", "initialLoc
 #'
 #' @param asymmetryAngle A numeric indicating the angle in degrees (0 is "up",
 #'                       as in North on a map), that describes which way the `asymmetry` is.
+#'                       Required when `asymmetry` is given.
 #'
 #' @param quick  Logical. If `TRUE`, then several potentially time consuming
 #'               checking (such as `inRange`) will be skipped.
@@ -475,6 +476,10 @@ spread <- function(
     stop("Can't use asymmetry with a raster or vector spreadProb in spread(); ",
          "this combination is not implemented. Either pass a length-1 ",
          "spreadProb, or use spread2(), which supports it.")
+  }
+  if (!all(is.na(asymmetry)) && all(is.na(asymmetryAngle))) {
+    ## without an angle every spread probability is NA, and the spread stops at once
+    stop("asymmetry needs asymmetryAngle.")
   }
   samInt <- sample.int
 
