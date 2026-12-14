@@ -29,7 +29,9 @@ The submitted package keeps the maintainer unchanged.
 This release changes the compiled code, so it was also checked in the r-hub containers with R-devel:
 
 * gcc ASAN + UBSAN: clean
-* valgrind: SANITIZER_VALGRIND
+* valgrind: no invalid reads or writes, no uninitialised values,
+  `definitely lost: 0 bytes`; the "possibly lost" records are all in other
+  libraries (udunits2, expat, GDAL)
 * rchk: no findings in this package's code
 
 ## Reverse dependencies
