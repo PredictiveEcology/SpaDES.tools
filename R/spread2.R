@@ -1,6 +1,6 @@
 utils::globalVariables(c(
   ".GRP", "distance", "dups", "from", "i.size", "ind", "indClDT", "initialPixels", "keep",
-  "n", "newQuantity", "numNeighs", "numRetries", "origIndex", "pixels", "proportion",
+  "N", "n", "newQuantity", "numNeighs", "numRetries", "origIndex", "pixels", "proportion",
   "quantityAdj", "quantityAdj2", "state", "size", "tooBigByNCells", "V1"
 ))
 
@@ -190,6 +190,10 @@ utils::globalVariables(c(
 #'              This is likely most useful in repeated iteration cases i.e., if this call
 #'              is using the previous output from this same function.
 #'
+#' @param ... Any [spreadCpp()] argument that this function does not have (e.g.
+#'   `minSize`, `stopCells`, `link`), used when the call goes to `spreadCpp()`; see
+#'   the section 'Using `spreadCpp()` instead'. Any other argument is an error.
+#'
 #' @param neighProbs An optional numeric vector, whose sum is 1.
 #'                   It indicates the probabilities that an individual spread iteration
 #'                   will spread to `1, 2, ..., length(neighProbs)` neighbours, respectively.
@@ -211,6 +215,7 @@ utils::globalVariables(c(
 #' @param asymmetryAngle A numeric, `SpatRaster` or `RasterLayer` indicating the angle in degrees
 #'                      (0 is "up", as in North on a map),
 #'                      that describes which way the `asymmetry` is.
+#'                      Required when `asymmetry` is given.
 #' @param allowOverlap `numeric` (`logical` will work for backwards compatibility).
 #'                     See details.  Default is 0, i.e., no overlapping.
 #'
@@ -258,11 +263,9 @@ utils::globalVariables(c(
 #' When using this function iteratively, there are several things to keep in mind.
 #' The output will likely be sorted differently than the input (i.e., the
 #' order of start, if a vector, may not be the same order as that returned).
-#' This means that when passing the same object back into the next iteration of the
-#' function call, `maxSize` or `exactSize` may not be in the same order.
-#' To get the same order, the easiest thing to do is sort the initial `start`
-#' objects by their pixel location, increasing.
-#' Then, of course, sorting any vectorized arguments (e.g., `maxSize`) accordingly.
+#' A vector `maxSize` or `exactSize` given on a later call is still matched to the
+#' events in the order of the first call's `start`, and counts the cells each
+#' event has already reached.
 #'
 #' **NOTE**: the returned `data.table` or raster should not be altered
 #' when passed back into `spread2`.
@@ -350,18 +353,36 @@ utils::globalVariables(c(
 #' @importFrom stats runif
 #'
 #' @section Using `spreadCpp()` instead:
-#' With `options(spades.useSpreadCpp = TRUE)`, a call to this function is
+#' By default (`options(spades.useSpreadCpp = TRUE)`), a call to this function is
 #' handed to the faster [spreadCpp()], with its arguments and return value
 #' converted, so existing code runs unchanged. Results differ from this
 #' function's for the same seed (see [spreadCpp()]). A call using an argument
 #' `spreadCpp()` does not support runs this function as usual, with a message
 #' once per session. `exactSize` becomes `minSize = maxSize` with
 #' `minSizeTries = 0`, and `jumpTries = maxRetriesPerID %/% 10`.
-#' `spreadCpp()` returns a finished spread, every cell `"inactive"` and no
-#' `"spreadState"` attribute, so a call with `iterations` below its default,
-#' which stops part-way to be resumed, runs this function. As in this
+#' `allowOverlap = 1` (or `TRUE`) is `spreadCpp()`'s `allowOverlap`: each event
+#' spreads as if it were alone, and a spread of several events continued from
+#' its output reaches other cells than one call for the same seed (see
+#' [spreadCpp()]); other values of `allowOverlap` run this function.
+#' A call with `iterations` below its default stops part-way, with the cells
+#' that would spread next `"activeSource"`; given back as `start`, its output
+#' (or the raster) continues the spread in `spreadCpp()`, which for the same
+#' seed reaches the same cells as one call. Its state is in the attribute
+#' `"spreadCppState"`, not `"spreadState"`. A `maxSize` given on a later call
+#' can lower an event's cap, not raise it. The output of this function's own
+#' algorithm continues here. As in this
 #' function, an `NA` in `maxSize` or `exactSize` means no size limit for any
 #' event, and sizes are rounded down to whole cells.
+#'
+#' Arguments of `spreadCpp()` that this function does not have (`minSize`,
+#' `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`,
+#' `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any added to
+#' `spreadCpp()` later) can be given in `...`; they are passed to `spreadCpp()`
+#' as given, replacing the values the conversion would set (so `jumpTries`
+#' replaces `maxRetriesPerID %/% 10`). Giving both `exactSize` and `minSize` is
+#' an error. When the call does not go to `spreadCpp()` (the option is not set,
+#' or the call uses an argument `spreadCpp()` does not support) they cannot take
+#' effect: this function runs without them, with a warning once per session.
 #'
 #' @inheritSection spreadVsSpread2 Differences between `spread` and `spread2`
 #'
@@ -378,25 +399,50 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
                     spreadProbRel = NA_real_, plot.it = FALSE, circle = FALSE,
                     asymmetry = NA_real_, asymmetryAngle = NA_real_,
                     allowOverlap = 0, neighProbs = NA_real_, oneNeighbourOnly = FALSE,
-                    skipChecks = FALSE) {
+                    skipChecks = FALSE, ...) {
+  cppArgs <- list()
+  if (...length()) {
+    ## only spreadCpp() arguments may come through `...`; anything else is an error, as it
+    ## was before spread2() had `...`
+    nms <- ...names()
+    if (is.null(nms)) nms <- character(...length())
+    bad <- nms[!nms %in% .spreadCppPassArgs()]
+    if (length(bad))
+      stop("unused argument(s) in spread2(): ", paste0("`", bad, "`", collapse = ", "),
+           ". Through `...` it takes only spreadCpp() arguments: ",
+           paste(.spreadCppPassArgs(), collapse = ", "), ".", call. = FALSE)
+    cppArgs <- list(...)
+  }
+  toCpp <- FALSE
+  overlap1 <- isTRUE(allowOverlap) || identical(allowOverlap, 1)
   if (isTRUE(getOption("spades.useSpreadCpp"))) {
+    if (inherits(start, c("Raster", "SpatRaster")) && is.data.table(attr(start, "pixel")))
+      start <- attr(start, "pixel")              # a raster from an earlier call
     unsupported <- c(
-      `non-numeric start` = !is.numeric(start), persistProb = .notNA(persistProb),
+      `non-numeric start` = !is.numeric(start) && !is.data.table(start),
+      ## its own output continues in spread2(): spreadCpp() lacks its state
+      `start from spread2()'s own algorithm` = !is.null(attr(start, "spreadState")),
+      persistProb = .notNA(persistProb),
       returnDistances = isTRUE(returnDistances), returnDirections = isTRUE(returnDirections),
       returnFrom = isTRUE(returnFrom), spreadProbRel = .notNA(spreadProbRel),
       plot.it = isTRUE(plot.it), circle = isTRUE(circle), asymmetry = .notNA(asymmetry),
-      allowOverlap = isTRUE(allowOverlap > 0) || is.na(allowOverlap),
+      ## 1 (or TRUE) is the overlap spreadCpp() has; 2, 3, NA, and 1L (which this function
+      ## treats as 2), allow overlap within an event too
+      `allowOverlap other than 0 or 1` = !overlap1 && (isTRUE(allowOverlap > 0) || is.na(allowOverlap)),
       neighProbs = .notNA(neighProbs), oneNeighbourOnly = isTRUE(oneNeighbourOnly),
-      `duplicated start` = is.numeric(start) && anyDuplicated(start) > 0,
-      ## fewer generations than the default stop the spread part-way, to be resumed from
-      ## its "activeSource" cells; spreadCpp() returns every cell "inactive"
-      `iterations < 1e6` = !isTRUE(iterations >= 1e6L)
+      `duplicated start` = is.numeric(start) && anyDuplicated(start) > 0
     )
-    if (.useSpreadCpp("spread2", names(which(unsupported))))
-      return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
-                            if (missing(maxSize)) Inf else maxSize,
-                            if (missing(exactSize)) NULL else exactSize,
-                            directions, iterations, maxRetriesPerID))
+    toCpp <- .useSpreadCpp("spread2", names(which(unsupported)))
+  }
+  if (length(cppArgs)) .spreadCppDots("spread2", cppArgs, toCpp)
+  if (toCpp) {
+    .checkSpreadProbs(list(spreadProb = spreadProb), terra::ncell(landscape),
+                      range = !isTRUE(skipChecks) && is.null(cppArgs$link))
+    return(.spread2ViaCpp(landscape, start, spreadProb, asRaster,
+                          if (missing(maxSize)) Inf else maxSize,
+                          if (missing(exactSize)) NULL else exactSize,
+                          directions, iterations, maxRetriesPerID, cppArgs,
+                          allowOverlap = overlap1))
   }
 
   #### assertions ###############
@@ -451,6 +497,10 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       checkNumeric(asymmetryAngle, 0, 360, min.len = 1, max.len = 1),
       checkMultiClass(asymmetryAngle,  c("RasterLayer", "SpatRaster"))
     )
+    if (.notNA(asymmetry) && !.notNA(asymmetryAngle)) {
+      ## without an angle every spread probability is NA, and the spread stops at once
+      stop("asymmetry needs asymmetryAngle.")
+    }
     qassert(directions, "N1[4,8]")
     qassert(iterations, "N1[0,Inf]")
     qassert(circle, "B")
@@ -573,26 +623,28 @@ spread2 <- function(landscape, start = ncell(landscape) / 2 - ncol(landscape) / 
       ## as.data.table is necessary to use `set` to add new columns.
       clusterDT <- as.data.table(attr(start, "spreadState")$clusterDT)
 
-      ## make sure maxSize column exists when maxSize argument is passed.
-      if (!anyNA(maxSize) && is.null(clusterDT$maxSize)) {
-        message("maxSize provided, but not present in attr(start, 'spreadState')$maxSize. ",
-                "Using the maxSize provided: ", maxSize)
-        set(clusterDT, NULL, "maxSize", maxSize)
-      }
-
-      if (!key(clusterDT) == "initialPixels")
+      if (!identical(key(clusterDT), "initialPixels"))
         # should have key if it came directly from output of spread2
         setkeyv(clusterDT, "initialPixels")
+
       if (!anyNA(maxSize)) {
-        if (any(maxSize != clusterDT$maxSize)) {
+        ## rows are sorted by pixel; `id` is each event's position in the first call's `start`
+        if (is.null(clusterDT$maxSize))
+          message("maxSize provided, but not present in attr(start, 'spreadState')$maxSize. ",
+                  "Using the maxSize provided: ", paste(maxSize, collapse = ", "))
+        if (length(maxSize) > 1) maxSize <- maxSize[clusterDT$id]
+        if (is.null(clusterDT$maxSize)) {
+          ## first given now: count the cells each event reached before
+          set(clusterDT, NULL, "maxSize", maxSize)
+          set(clusterDT, NULL, "size",
+              dt[, .N, by = "initialPixels"][clusterDT, N, on = "initialPixels"])
+        } else if (any(maxSize != clusterDT$maxSize)) {
           sizeType <- if (!anyNA(exactSize)) "exactSize" else "maxSize"
           message(
             sizeType, " provided. ",
             "It does not match with size attr(start, 'spreadState')$maxSize. ",
-            "Using the new ", sizeType, " provided. Perhaps sorted differently?",
-            "Try sorting initial call to spread2 so that pixel number of start ",
-            "cells is strictly increasing")
-          clusterDT$maxSize <- maxSize
+            "Using the new ", sizeType, " provided.")
+          set(clusterDT, NULL, "maxSize", maxSize)
         }
       }
       if (any(colnames(clusterDT) == "maxSize")) maxSize <- clusterDT$maxSize

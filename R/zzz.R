@@ -6,14 +6,15 @@
   ## set options using the approach used by devtools
   opts <- options()
   opts.spades <- list( # nolint
+    spades.distanceFromEachPointCpp = TRUE,
     spades.lowMemory = FALSE,
-    spades.useSpreadCpp = FALSE
+    spades.useSpreadCpp = TRUE
   )
   toset <- !(names(opts.spades) %in% names(opts))
   if (any(toset)) options(opts.spades[toset])
 
   ## import functions using backports:
-  backports::import(pkgname, "isFALSE")
+  backports::import(pkgname, c("isFALSE", "%||%"))
 
   invisible()
 }

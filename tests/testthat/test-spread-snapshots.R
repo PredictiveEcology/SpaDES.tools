@@ -28,6 +28,7 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
   ## absolute path *before* calling it.
   snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
   testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # pins the R algorithm's seeded output
 
   ## Fail rather than skip: the snapshots ship in the tarball, so a missing
   ## directory means the baseline was lost, not that this environment cannot
@@ -55,7 +56,6 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
     list(name = "maxSize_vector_id",   args = list(loci = starts, spreadProb = 0.30,
                                                    maxSize = c(15L, 20L, 25L, 30L, 35L),
                                                    id = TRUE, returnIndices = 1L)),
-    list(name = "iterations_finite",   args = list(loci = starts, spreadProb = 0.30, iterations = 5L, returnIndices = 1L)),
     list(name = "neighProbs",          args = list(loci = starts, spreadProb = 0.30, neighProbs = c(0.7, 0.3), returnIndices = 1L)),
     list(name = "spreadProb_raster",   args = list(loci = starts, spreadProb = spsRas, returnIndices = 1L)),
     list(name = "allowOverlap",        args = list(loci = starts, spreadProb = 0.225, allowOverlap = TRUE, returnIndices = 1L)),
@@ -76,11 +76,21 @@ test_that("spread() output matches pre-Rcpp baseline (seeded grid)", {
                     info = sprintf("scenario=%s seed=%d", sc$name, sd))
     }
   }
+
+  ## A finite `iterations` stops part-way to be continued, so it goes to spreadCpp()
+  ## (see ?spread); its snapshot, spread__iterations_finite__seed*.rds, pinned the R path.
+  for (sd in c(1L, 17L, 1234L)) {
+    out <- withr::with_seed(sd, spread(ras, loci = starts, spreadProb = 0.30, iterations = 5L,
+                                       returnIndices = 1L))
+    ref <- withr::with_seed(sd, spreadCpp(ras, starts, 0.30, iterations = 5L, maxSize = 1e8))
+    expect_identical(out, ref, info = sprintf("iterations_finite seed=%d", sd))
+  }
 })
 
 test_that("spread2() output matches pre-Rcpp baseline (seeded grid)", {
   snapDir <- normalizePath(testthat::test_path("_spread_snapshots"), mustWork = FALSE)
   testInit(c("terra", "withr"))
+  withr::local_options(spades.useSpreadCpp = FALSE) # pins the R algorithm's seeded output
 
   ## Fail rather than skip: the snapshots ship in the tarball, so a missing
   ## directory means the baseline was lost, not that this environment cannot

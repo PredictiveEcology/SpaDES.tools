@@ -25,6 +25,21 @@ test_that("spread refuses argument combinations it does not implement", {
   )
 })
 
+test_that("spread and spread2 need asymmetryAngle with asymmetry", {
+  testInit("terra")
+  ## without an angle every spread probability was NA: spread() stopped after
+  ## about two cells, passing NA cells to C++, and spread2() never left its start
+  ras <- rast(ext(0, 60, 0, 60), res = 1, vals = 0)
+  expect_error(
+    spread(ras, loci = 1830L, spreadProb = 0.2, asymmetry = 2, returnIndices = TRUE),
+    "asymmetry needs asymmetryAngle"
+  )
+  expect_error(
+    spread2(ras, start = 1830L, spreadProb = 0.2, asymmetry = 2, asRaster = FALSE),
+    "asymmetry needs asymmetryAngle"
+  )
+})
+
 test_that("spread still allows the neighbouring legal combinations", {
   skip_on_cran()
   library(terra)

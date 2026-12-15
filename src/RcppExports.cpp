@@ -62,6 +62,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// pointDistancesCpp
+List pointDistancesCpp(NumericVector fromX, NumericVector fromY, NumericVector toX, NumericVector toY, double maxDistance, bool angles);
+RcppExport SEXP _SpaDES_tools_pointDistancesCpp(SEXP fromXSEXP, SEXP fromYSEXP, SEXP toXSEXP, SEXP toYSEXP, SEXP maxDistanceSEXP, SEXP anglesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type fromX(fromXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type fromY(fromYSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toX(toXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toY(toYSEXP);
+    Rcpp::traits::input_parameter< double >::type maxDistance(maxDistanceSEXP);
+    Rcpp::traits::input_parameter< bool >::type angles(anglesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pointDistancesCpp(fromX, fromY, toX, toY, maxDistance, angles));
+    return rcpp_result_gen;
+END_RCPP
+}
+// pointDistanceOneCpp
+List pointDistanceOneCpp(double fx, double fy, NumericVector toX, NumericVector toY, double maxDistance, bool angles);
+RcppExport SEXP _SpaDES_tools_pointDistanceOneCpp(SEXP fxSEXP, SEXP fySEXP, SEXP toXSEXP, SEXP toYSEXP, SEXP maxDistanceSEXP, SEXP anglesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< double >::type fx(fxSEXP);
+    Rcpp::traits::input_parameter< double >::type fy(fySEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toX(toXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type toY(toYSEXP);
+    Rcpp::traits::input_parameter< double >::type maxDistance(maxDistanceSEXP);
+    Rcpp::traits::input_parameter< bool >::type angles(anglesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pointDistanceOneCpp(fx, fy, toX, toY, maxDistance, angles));
+    return rcpp_result_gen;
+END_RCPP
+}
 // runifC
 NumericVector runifC(const int N);
 RcppExport SEXP _SpaDES_tools_runifC(SEXP NSEXP) {
@@ -73,9 +105,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// linkProbCpp
+NumericVector linkProbCpp(int link, NumericVector x, NumericVector linkPars);
+RcppExport SEXP _SpaDES_tools_linkProbCpp(SEXP linkSEXP, SEXP xSEXP, SEXP linkParsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type link(linkSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type x(xSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type linkPars(linkParsSEXP);
+    rcpp_result_gen = Rcpp::wrap(linkProbCpp(link, x, linkPars));
+    return rcpp_result_gen;
+END_RCPP
+}
 // spreadCppEngine
-List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt);
-RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP) {
+List spreadCppEngine(int numCol, int numCell, int directions, IntegerVector loci, NumericVector spreadProb, NumericVector maxSize, NumericVector minSize, double iterations, int jumpTries, double jumpMeanDist, int minSizeTries, IntegerVector stopCells, IntegerVector stopEvent, IntegerVector stopAt, int link, NumericVector linkPars, NumericVector linkOffset, bool checkPars, NumericVector persistence, SEXP resume, NumericVector biasX, NumericVector biasY, bool diagonalCorrection, bool allowOverlap);
+RcppExport SEXP _SpaDES_tools_spreadCppEngine(SEXP numColSEXP, SEXP numCellSEXP, SEXP directionsSEXP, SEXP lociSEXP, SEXP spreadProbSEXP, SEXP maxSizeSEXP, SEXP minSizeSEXP, SEXP iterationsSEXP, SEXP jumpTriesSEXP, SEXP jumpMeanDistSEXP, SEXP minSizeTriesSEXP, SEXP stopCellsSEXP, SEXP stopEventSEXP, SEXP stopAtSEXP, SEXP linkSEXP, SEXP linkParsSEXP, SEXP linkOffsetSEXP, SEXP checkParsSEXP, SEXP persistenceSEXP, SEXP resumeSEXP, SEXP biasXSEXP, SEXP biasYSEXP, SEXP diagonalCorrectionSEXP, SEXP allowOverlapSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -93,7 +138,17 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< IntegerVector >::type stopCells(stopCellsSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type stopEvent(stopEventSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type stopAt(stopAtSEXP);
-    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt));
+    Rcpp::traits::input_parameter< int >::type link(linkSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type linkPars(linkParsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type linkOffset(linkOffsetSEXP);
+    Rcpp::traits::input_parameter< bool >::type checkPars(checkParsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type persistence(persistenceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type resume(resumeSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type biasX(biasXSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type biasY(biasYSEXP);
+    Rcpp::traits::input_parameter< bool >::type diagonalCorrection(diagonalCorrectionSEXP);
+    Rcpp::traits::input_parameter< bool >::type allowOverlap(allowOverlapSEXP);
+    rcpp_result_gen = Rcpp::wrap(spreadCppEngine(numCol, numCell, directions, loci, spreadProb, maxSize, minSize, iterations, jumpTries, jumpMeanDist, minSizeTries, stopCells, stopEvent, stopAt, link, linkPars, linkOffset, checkPars, persistence, resume, biasX, biasY, diagonalCorrection, allowOverlap));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -103,8 +158,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"_SpaDES_tools_adjPairsMatrix", (DL_FUNC) &_SpaDES_tools_adjPairsMatrix, 5},
     {"_SpaDES_tools_duplicatedInt", (DL_FUNC) &_SpaDES_tools_duplicatedInt, 1},
     {"_SpaDES_tools_allInRange01", (DL_FUNC) &_SpaDES_tools_allInRange01, 1},
+    {"_SpaDES_tools_pointDistancesCpp", (DL_FUNC) &_SpaDES_tools_pointDistancesCpp, 6},
+    {"_SpaDES_tools_pointDistanceOneCpp", (DL_FUNC) &_SpaDES_tools_pointDistanceOneCpp, 6},
     {"_SpaDES_tools_runifC", (DL_FUNC) &_SpaDES_tools_runifC, 1},
-    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 14},
+    {"_SpaDES_tools_linkProbCpp", (DL_FUNC) &_SpaDES_tools_linkProbCpp, 3},
+    {"_SpaDES_tools_spreadCppEngine", (DL_FUNC) &_SpaDES_tools_spreadCppEngine, 24},
     {NULL, NULL, 0}
 };
 

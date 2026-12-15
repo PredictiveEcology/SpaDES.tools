@@ -26,7 +26,8 @@ spread2(
   allowOverlap = 0,
   neighProbs = NA_real_,
   oneNeighbourOnly = FALSE,
-  skipChecks = FALSE
+  skipChecks = FALSE,
+  ...
 )
 }
 \arguments{
@@ -134,7 +135,8 @@ Use with caution.}
 
 \item{asymmetryAngle}{A numeric, \code{SpatRaster} or \code{RasterLayer} indicating the angle in degrees
 (0 is "up", as in North on a map),
-that describes which way the \code{asymmetry} is.}
+that describes which way the \code{asymmetry} is.
+Required when \code{asymmetry} is given.}
 
 \item{allowOverlap}{\code{numeric} (\code{logical} will work for backwards compatibility).
 See details.  Default is 0, i.e., no overlapping.}
@@ -156,6 +158,10 @@ skipped. This should likely only be used once it is clear that the function
 arguments are well understood and function speed is of the primary importance.
 This is likely most useful in repeated iteration cases i.e., if this call
 is using the previous output from this same function.}
+
+\item{...}{Any \code{\link[=spreadCpp]{spreadCpp()}} argument that this function does not have (e.g.
+\code{minSize}, \code{stopCells}, \code{link}), used when the call goes to \code{spreadCpp()}; see
+the section 'Using \code{spreadCpp()} instead'. Any other argument is an error.}
 }
 \value{
 Either a \code{data.table} (\code{asRaster=FALSE}) or a raster of the same class as
@@ -340,11 +346,9 @@ call to \code{spread2}. This means that every argument can be updated at each it
 When using this function iteratively, there are several things to keep in mind.
 The output will likely be sorted differently than the input (i.e., the
 order of start, if a vector, may not be the same order as that returned).
-This means that when passing the same object back into the next iteration of the
-function call, \code{maxSize} or \code{exactSize} may not be in the same order.
-To get the same order, the easiest thing to do is sort the initial \code{start}
-objects by their pixel location, increasing.
-Then, of course, sorting any vectorized arguments (e.g., \code{maxSize}) accordingly.
+A vector \code{maxSize} or \code{exactSize} given on a later call is still matched to the
+events in the order of the first call's \code{start}, and counts the cells each
+event has already reached.
 
 \strong{NOTE}: the returned \code{data.table} or raster should not be altered
 when passed back into \code{spread2}.
@@ -372,18 +376,36 @@ say, insect swarms.
 
 \section{Using \code{spreadCpp()} instead}{
 
-With \code{options(spades.useSpreadCpp = TRUE)}, a call to this function is
+By default (\code{options(spades.useSpreadCpp = TRUE)}), a call to this function is
 handed to the faster \code{\link[=spreadCpp]{spreadCpp()}}, with its arguments and return value
 converted, so existing code runs unchanged. Results differ from this
 function's for the same seed (see \code{\link[=spreadCpp]{spreadCpp()}}). A call using an argument
 \code{spreadCpp()} does not support runs this function as usual, with a message
 once per session. \code{exactSize} becomes \code{minSize = maxSize} with
 \code{minSizeTries = 0}, and \code{jumpTries = maxRetriesPerID \%/\% 10}.
-\code{spreadCpp()} returns a finished spread, every cell \code{"inactive"} and no
-\code{"spreadState"} attribute, so a call with \code{iterations} below its default,
-which stops part-way to be resumed, runs this function. As in this
+\code{allowOverlap = 1} (or \code{TRUE}) is \code{spreadCpp()}'s \code{allowOverlap}: each event
+spreads as if it were alone, and a spread of several events continued from
+its output reaches other cells than one call for the same seed (see
+\code{\link[=spreadCpp]{spreadCpp()}}); other values of \code{allowOverlap} run this function.
+A call with \code{iterations} below its default stops part-way, with the cells
+that would spread next \code{"activeSource"}; given back as \code{start}, its output
+(or the raster) continues the spread in \code{spreadCpp()}, which for the same
+seed reaches the same cells as one call. Its state is in the attribute
+\code{"spreadCppState"}, not \code{"spreadState"}. A \code{maxSize} given on a later call
+can lower an event's cap, not raise it. The output of this function's own
+algorithm continues here. As in this
 function, an \code{NA} in \code{maxSize} or \code{exactSize} means no size limit for any
 event, and sizes are rounded down to whole cells.
+
+Arguments of \code{spreadCpp()} that this function does not have (\code{minSize},
+\code{minSizeTries}, \code{jumpTries}, \code{jumpMeanDist}, \code{stopCells}, \code{stopEvent},
+\code{stopAt}, \code{link}, \code{linkPars}, \code{linkOffset}, \code{checkLinkPars}, and any added to
+\code{spreadCpp()} later) can be given in \code{...}; they are passed to \code{spreadCpp()}
+as given, replacing the values the conversion would set (so \code{jumpTries}
+replaces \code{maxRetriesPerID \%/\% 10}). Giving both \code{exactSize} and \code{minSize} is
+an error. When the call does not go to \code{spreadCpp()} (the option is not set,
+or the call uses an argument \code{spreadCpp()} does not support) they cannot take
+effect: this function runs without them, with a warning once per session.
 }
 
 \section{Differences between \code{spread} and \code{spread2}}{

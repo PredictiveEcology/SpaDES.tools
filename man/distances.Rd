@@ -24,8 +24,10 @@ will be returned),
 x and y, representing x and y coordinates of "to" cells, and
 optional "id" which will be matched with "id" from \code{from}. Default is all cells.}
 
-\item{angles}{Logical. If \code{TRUE}, then the function will return angles in radians,
-as well as distances.}
+\item{angles}{Logical. If \code{TRUE}, then the function will also return, as \code{angles}, the
+direction from each \code{from} point to each \code{to} point, in radians, with 0 at
+north and increasing clockwise (between \code{-pi/2} and \code{3*pi/2}), as
+\code{\link[=directionFromEachPoint]{directionFromEachPoint()}}.}
 
 \item{maxDistance}{Numeric in units of number of cells. The algorithm will build
 the whole surface (from \code{from} to \code{to}), but will

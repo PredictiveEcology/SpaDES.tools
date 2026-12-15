@@ -88,11 +88,17 @@
 #'
 #' `SpaDES` packages use the following [options()] to configure behaviour:
 #'
+#' - `spades.distanceFromEachPointCpp`: If `TRUE`, [distanceFromEachPoint()]
+#'   computes distances and angles in C++. Results are the same; `FALSE` uses the
+#'   original R code. Default `TRUE`.
 #' - `spades.lowMemory`: If true, some functions will use more memory
 #'   efficient (but slower) algorithms. Default `FALSE`.
 #' - `spades.useSpreadCpp`: If `TRUE`, [spread()] and [spread2()] hand
 #'   their calls to the faster [spreadCpp()] where it supports the arguments
-#'   used. Results differ for the same seed. Default `FALSE`.
+#'   used, passing on any `spreadCpp()` arguments given in their `...` (e.g.
+#'   `minSize`, `stopCells`, `link`). Results differ for the same seed. Default
+#'   `TRUE`; set it to `FALSE` for their own R algorithms. A `spread()` in several calls (`spreadState`, or `iterations` below
+#'   its default) uses `spreadCpp()` whatever this is set to.
 #'
 "_PACKAGE"
 

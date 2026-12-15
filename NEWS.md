@@ -1,3 +1,49 @@
+# SpaDES.tools 2.3.0
+
+## Behaviour changes
+
+* `spread()` now continues a spread with `spreadCpp()`, whatever `spades.useSpreadCpp` is set to: a call with `spreadState`, and a call with `iterations` below its default (1e6), which stops part-way so it can be continued. Its own way of continuing was wrong: with `persistence` or `spreadProbLater` resumed fires stayed far smaller than in one call, a `stopRule` was ignored or errored, `circle`, `stopRuleBehavior = "excludePixel"` and a single `maxSize` for several fires errored, and `exactSizes` missed its sizes. With `spreadCpp()`, for the same seed, one call and the same spread in several calls burn the same cells. Results of these calls change; calls that run to the end in one call are unchanged. A call with `spreadState` and an argument `spreadCpp()` does not support (`stopRule`, `circle`, `returnDistances`, `asymmetry`, `neighProbs`, `relativeSpreadProb`) is an error that points to `spread2()`, which continues a spread with these.
+
+* `spread()` and `spread2()` now run on `spreadCpp()` by default: `spades.useSpreadCpp` defaults to `TRUE`. Calls using an argument `spreadCpp()` does not support still run their own algorithm. Seeded results change, and so do cached results made with them; set `options(spades.useSpreadCpp = FALSE)` for the previous results (#176).
+
+* `spreadCpp()`: a fire under `minSize` that catches nothing for 1000 generations in a row now stops there (after any `jumpTries`), with a warning. Before, a very low `spreadProb` could keep it going for millions of generations. Other results are unchanged (#167).
+
+## New features
+
+* `spreadCpp()` gains `spreadState`, `persistence` and `spreadProbLater`. A spread stopped by `iterations` returns its active cells (`active = TRUE`) and, in the attribute `"spreadCppState"`, the rest of its state; given back as `spreadState`, it continues exactly. `persistence` keeps an active cell active with that probability while it has something left to burn, and `spreadProbLater` replaces `spreadProb` from the second generation on, counted across continued calls. With their defaults, results and random draws are unchanged.
+
+* `spreadCpp()` gains `link`, `linkPars` and `linkOffset`. With `link = "powerLaw"`, `"powerLawSmooth"` (the power law with a lower asymptote) or `"richards"` (a generalized logistic with a lower asymptote), `spreadProb` is a linear predictor, and a cell's probability is computed only when a fire reaches it, instead of a full probability vector being built for every call. For the same seed it burns exactly the cells of the full-vector call. Existing calls and their results are unchanged.
+
+* `spreadCpp(link =)`: `linkOffset` can be a vector with one element per fire (`loci`), so each fire has its own offset on the link scale (a per-fire random effect); `linkPars` can be a matrix with one row per landscape cell and the link's parameter names as columns, so cells can have different parameters. A scalar `linkOffset` and a named-vector `linkPars` behave as before, with the same results for the same seed.
+
+* With `options(spades.useSpreadCpp = TRUE)`, `spread2()` with `iterations` below its default now goes to `spreadCpp()` too, instead of running its own algorithm. Its output, given back as `start`, continues the spread there, and one call and the same spread in several calls reach the same cells for the same seed. Output made by `spread2()`'s own algorithm still continues in it (#144).
+
+* With `options(spades.useSpreadCpp = TRUE)`, `spread()` and `spread2()` pass on `spreadCpp()` arguments they do not have themselves (`minSize`, `minSizeTries`, `jumpTries`, `jumpMeanDist`, `stopCells`, `stopEvent`, `stopAt`, `link`, `linkPars`, `linkOffset`, `checkLinkPars`, and any `spreadCpp()` gains later), given in `...`. They replace the values the conversion would set. When the call does not go to `spreadCpp()`, they are ignored with a warning once per session. `spread2()` now has `...`, which takes only these arguments.
+
+* `spreadCpp()` gains directional spread from wind and slope: `windSpeed`, `windDir`, `windCoef`, `elevation` and `slopeCoef`, or a precomputed bias (`biasX`, `biasY`) from the new `spreadBias()`, which can be built once and reused across many calls. For a spread from cell `i` to neighbour `j`, the probability of `j` (after the link, if any) is shifted on the logit scale by the bias vector at `i` dotted with the direction from `i` to `j`, so wind and slope add as vectors with separate coefficients. This replaces `spread()`'s `asymmetry` and `asymmetryAngle`, which `spreadCpp()` never supported. With no bias, results and random draws are unchanged.
+
+* `spreadCpp()` gains `allowOverlap`. With `TRUE`, events do not block each other: each spreads as if it were the only one, never reaching a cell twice, and a cell can appear under several events. With `options(spades.useSpreadCpp = TRUE)`, `spread()` with `allowOverlap = TRUE` and `spread2()` with `allowOverlap = 1` (or `TRUE`) now go to `spreadCpp()`; `spread2()`'s other overlap levels still run its own algorithm. The default, `FALSE`, gives the same results as before (#177).
+
+* `spreadCpp(diagonalCorrection = TRUE)` makes 8-neighbour fires rounder: a cell caught diagonally starts spreading one generation late with probability `sqrt(2) - 1`, so its expected arrival matches its distance. The new `spreadShapeCheck()` measures how far fires reach along the diagonals relative to the axes. The default, `FALSE`, gives the same results as before.
+
+## Performance
+
+* `distanceFromEachPoint()` computes distances and angles in C++, without building a matrix per `from` point, and computes angles only when they are used. With `cumulativeFn`, the `to` cells are looked up once instead of once per `from` point, and `distFn` is called as before. Results are the same; `options(spades.distanceFromEachPointCpp = FALSE)` uses the R code.
+
+* `spreadCpp(link =)` no longer copies a `linkPars` matrix. A double matrix whose columns are the link's parameters in order goes to the engine as it is, and the checks of the parameters (no `NA`; `lower`, `nu`) are one pass in C++ instead of several full-length R temporaries. For a 7-million-cell, 5-column matrix a call took 0.6-0.8 s before the spread started; it now takes milliseconds. The new argument `checkLinkPars = FALSE` skips that check for a caller that calls many times with one matrix it has checked (the pass costs about as much as the spread for 7 million rows). Results and error messages are unchanged; other forms (other column order, integer storage, named vector) work as before.
+
+## Bug fixes
+
+* `distanceFromEachPoint(angles = TRUE)` returns the direction from each `from` point to each `to` point again, 0 at north and clockwise, as `directionFromEachPoint()`. Since 2.0.8 north and south were swapped, and with `maxDistance` every angle was turned 180 degrees. Results change for a `distFn` that uses `angle` (#175).
+* `spread()` and `spread2()`: `asymmetry` without `asymmetryAngle` is now an error. Before, every spread probability was `NA`, so `spread()` stopped after a cell or two and `spread2()` never left its start cells, with no warning (#180).
+* `spread()` and `spread2()` with `options(spades.useSpreadCpp = TRUE)` now check `spreadProb` (and `spread()`'s `spreadProbLater`) before handing the call to `spreadCpp()`, as they do without the option: a wrong length is an error, and so is a value outside 0 to 1 unless `quick`, `skipChecks` or `link` is given. Before, such values went to `spreadCpp()` unchecked.
+
+* `spread2()`: a `maxSize` or `exactSize` given when continuing a spread now counts the cells each event reached before, and a vector of them follows the order of the first call's `start`, not the order of the cell numbers. Before, events could overshoot their cap, and with `start` not in increasing order the caps went to the wrong events (#144).
+
+* `spreadCpp()`, `spread()` and `spread2()` with `directions = 8` no longer reach a cell two rows away on a landscape one column wide (#160).
+
+* `spreadCpp()` with `minSizeTries`: a fire still below `minSize` no longer stops next to cells that a neighbouring fire's rejected try has just given back; it carries on, or resumes if it had already stopped, also when the spread is continued with `spreadState` (#161). Seeded results change for some runs with several fires and a fire that falls back (about 6% of such runs in random tests); other runs are unchanged.
+
 # SpaDES.tools 2.2.0
 
 ## Behaviour changes

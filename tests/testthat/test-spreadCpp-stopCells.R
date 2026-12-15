@@ -1,4 +1,4 @@
-## The optional stop rule of spreadCpp(): an event stops once it has burned `stopAt`
+## The optional stop rule of spreadCpp(): an event stops once it has reached `stopAt`
 ## of its own stop cells.
 
 stopRas <- function(side) terra::rast(terra::ext(0, side, 0, side), resolution = 1, vals = 0)
@@ -38,7 +38,7 @@ test_that("with stopCells, stopEvent and stopAt all NULL the output and random s
   }
 })
 
-test_that("an event stops with exactly stopAt of its stop cells burned, mid-generation", {
+test_that("an event stops with exactly stopAt of its stop cells reached, mid-generation", {
   testInit(c("terra", "data.table", "withr"))
   side <- 101L
   ras <- stopRas(side)
@@ -52,7 +52,7 @@ test_that("an event stops with exactly stopAt of its stop cells burned, mid-gene
                                            stopCells = ring, stopEvent = rep(1L, length(ring)), stopAt = k))
       expect_identical(sum(out$indices %in% ring), k)
       expect_lt(nrow(out), nrow(full))
-      ## nothing beyond the ring burned except in the generation that reached it
+      ## nothing beyond the ring reached except in the generation that reached it
       expect_lte(nrow(out), (2 * 10 + 1)^2)
     }
   }
@@ -77,7 +77,7 @@ test_that("stop cells of one event do not count for another", {
   ras <- stopRas(side)
   a <- 2 * side + 2L; b <- 99L * side - 1L          # opposite corners, far apart
   cap <- 300
-  ## event 2's ring, handed to event 1: event 2 burns all of it, event 1 never gets there
+  ## event 2's ring, handed to event 1: event 2 reaches all of it, event 1 never gets there
   ring2 <- ringCells(side, b, 8L)
   ring2 <- ring2[ring2 >= 1L & ring2 <= side * side]
   out <- withr::with_seed(1, spreadCpp(ras, loci = c(a, b), spreadProb = 1, maxSize = cap,
