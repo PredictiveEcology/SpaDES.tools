@@ -94,7 +94,7 @@ test_that("randomPolygon: deprecated `hectares` scaling is preserved per method"
 test_that("randomPolygon: the outline does not cross itself", {
   testInit("terra")
 
-  ## These seeds gave a self-intersecting (invalid) outline at these sizes: jitter()
+  ## 17 of these 20 seed/size pairs gave a self-intersecting (invalid) outline: jitter()
   ## swapped two neighbouring vertices (745, 767), or, at the left end where the outline
   ## starts and ends, moved the last vertex above the first (1399, 2553, 2616).
   cases <- expand.grid(seed = c(745, 767, 1399, 2553, 2616), size = c(1, 50, 1e4, 1e8))
@@ -117,7 +117,36 @@ test_that("randomPolygon: the outline does not cross itself", {
     runif(1)
   })
   expect_equal(nextDraw, 0.0200243005529046)
+})
 
-  ## an area of 0 gives no valid outline: an error, not an invalid polygon
-  expect_error(randomStudyArea(size = 0, seed = 1), "does not cross itself")
+test_that("randomPolygon: with polygon input, a sample with no point draws a new point", {
+  testInit("terra")
+
+  ## spatSample() can return no point (terra < 1.9-62 does, e.g., with seed 9678 here); a
+  ## new point is then drawn, and this must not count as an outline that crosses itself
+  lcc <- paste(
+    "+proj=lcc +lat_1=49 +lat_2=77 +lat_0=0 +lon_0=-95 +x_0=0 +y_0=0",
+    "+datum=NAD83 +units=m +no_defs +ellps=GRS80 +towgs84=0,0,0"
+  )
+  diamond <- terra::buffer(terra::vect(cbind(-1349980, 6986895), crs = lcc), 5e4, quadsegs = 1)
+  nSamples <- 0L
+  local_mocked_bindings(spatSample = function(x, ...) {
+    nSamples <<- nSamples + 1L
+    pt <- terra::spatSample(x, ...)
+    if (nSamples == 1L) pt[0] else pt
+  })
+  p <- withr::with_seed(9678, randomPolygon(diamond, area = 1e6))
+  expect_identical(terra::is.valid(p), TRUE)
+  expect_gt(nSamples, 1L)
+})
+
+test_that("randomPolygon: the area must be a single positive number", {
+  testInit("terra")
+
+  expect_error(randomStudyArea(size = 0, seed = 1), "single positive number")
+  expect_error(randomStudyArea(size = c(1e4, 2e4), seed = 1), "single positive number")
+  expect_error(
+    suppressMessages(randomPolygon(cbind(-110, 59), area = NA)),
+    "single positive number"
+  )
 })

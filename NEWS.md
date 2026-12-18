@@ -2,7 +2,7 @@
 
 ## Bug fixes
 
-* `randomPolygon()` and `randomStudyArea()` no longer return a polygon whose outline crosses itself (about 1 call in 1000), on which GEOS operations such as `terra::intersect()` failed. Such an outline is drawn again; for the same seed, polygons that were valid are unchanged. An area of 0 or less, which gave an invalid or empty polygon, is now an error.
+* `randomPolygon()` and `randomStudyArea()` no longer return a polygon whose outline crosses itself (about 1 call in 1000), on which GEOS operations such as `terra::intersect()` failed. Such an outline is drawn again; for the same seed, polygons that were valid are unchanged. An `area` (`size` in `randomStudyArea()`) that is not a single positive number is now an error.
 
 # SpaDES.tools 2.3.0
 
