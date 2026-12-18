@@ -320,13 +320,26 @@ rndmPolygonSf <- function(x, hectares, area) {
   yAdd <- round(runif(1, radius * 0.8, radius * 1.2))
   nPoints <- 20
   betaPar <- 0.6
-  X <- c(jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX)),
-         jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX, decreasing = TRUE)))
-  Y <- c(jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (maxY - meanY) + meanY)),
-         jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxY - minY) + minY, decreasing = TRUE)),
-         jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (meanY - minY) + minY)))
+  ## jitter() can make the outline cross itself, in about 1 draw in 1000: it can swap two
+  ## neighbouring vertices, or, at the left end where the outline starts and ends, move
+  ## the last vertex above the first. GEOS operations (e.g., terra::intersect()) fail on
+  ## such a polygon, so draw again until it is valid; a valid first draw is kept as is.
+  tries <- 0L
+  repeat {
+    X <- c(jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX)),
+           jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX, decreasing = TRUE)))
+    Y <- c(jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (maxY - meanY) + meanY)),
+           jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxY - minY) + minY, decreasing = TRUE)),
+           jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (meanY - minY) + minY)))
 
-  outPolygon <- vect(cbind(X + xAdd, Y + yAdd), type = "polygons")
+    outPolygon <- vect(cbind(X + xAdd, Y + yAdd), type = "polygons")
+    if (isTRUE(terra::is.valid(outPolygon)))
+      break
+    tries <- tries + 1L
+    if (tries == 100L)
+      stop("could not draw a polygon whose outline does not cross itself in 100 tries; ",
+           "is the area a positive number?")
+  }
   crs(outPolygon) <- crs(x)
 
   if (exists("origCRS", inherits = FALSE))  {

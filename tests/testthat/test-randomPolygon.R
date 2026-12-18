@@ -90,3 +90,34 @@ test_that("randomPolygon: deprecated `hectares` scaling is preserved per method"
   expect_equal(terra::crds(terra::vect(byHectares)), terra::crds(terra::vect(byArea)),
                tolerance = 1e-6)
 })
+
+test_that("randomPolygon: the outline does not cross itself", {
+  testInit("terra")
+
+  ## These seeds gave a self-intersecting (invalid) outline at these sizes: jitter()
+  ## swapped two neighbouring vertices (745, 767), or, at the left end where the outline
+  ## starts and ends, moved the last vertex above the first (1399, 2553, 2616).
+  cases <- expand.grid(seed = c(745, 767, 1399, 2553, 2616), size = c(1, 50, 1e4, 1e8))
+  valid <- mapply(
+    function(seed, size) terra::is.valid(randomStudyArea(size = size, seed = seed)),
+    cases$seed,
+    cases$size
+  )
+  expect_identical(paste0("size ", cases$size, ", seed ", cases$seed)[!valid], character(0))
+
+  ## the same through the path that projects to UTM and back
+  latLong <- terra::crs("+proj=longlat +datum=WGS84 +no_defs")
+  ll <- terra::vect(cbind(-110, 59), crs = latLong)
+  p <- withr::with_seed(745, suppressMessages(randomPolygon(ll, area = 1e4)))
+  expect_identical(terra::is.valid(p), TRUE)
+
+  ## a valid first draw is kept: the random-number stream after it is unchanged
+  nextDraw <- withr::with_seed(123, {
+    suppressMessages(randomPolygon(ll, area = 1e4))
+    runif(1)
+  })
+  expect_equal(nextDraw, 0.0200243005529046)
+
+  ## an area of 0 gives no valid outline: an error, not an invalid polygon
+  expect_error(randomStudyArea(size = 0, seed = 1), "does not cross itself")
+})
