@@ -342,7 +342,8 @@ rndmPolygonSf <- function(x, hectares, area) {
       break
     tries <- tries + 1L
     if (tries == 100L)
-      stop("could not draw a polygon whose outline does not cross itself in 100 tries")
+      stop("could not draw a valid polygon in 100 tries; ",
+           "the area may be too small for the coordinates")
   }
   crs(outPolygon) <- crs(x)
 

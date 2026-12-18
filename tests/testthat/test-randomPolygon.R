@@ -111,7 +111,9 @@ test_that("randomPolygon: the outline does not cross itself", {
   p <- withr::with_seed(745, suppressMessages(randomPolygon(ll, area = 1e4)))
   expect_identical(terra::is.valid(p), TRUE)
 
-  ## a valid first draw is kept: the random-number stream after it is unchanged
+  ## a valid first draw is kept: the random-number stream after it is unchanged. The
+  ## constant is runif(1) after this call, the same before the redraw was added and with
+  ## it; it holds only while the first draw for seed 123 is valid.
   nextDraw <- withr::with_seed(123, {
     suppressMessages(randomPolygon(ll, area = 1e4))
     runif(1)
@@ -149,4 +151,7 @@ test_that("randomPolygon: the area must be a single positive number", {
     suppressMessages(randomPolygon(cbind(-110, 59), area = NA)),
     "single positive number"
   )
+
+  ## an area too small for the coordinates gives no valid polygon
+  expect_error(randomStudyArea(size = 1e-20, seed = 1), "could not draw a valid polygon")
 })

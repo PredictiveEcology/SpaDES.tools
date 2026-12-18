@@ -1,8 +1,14 @@
 # SpaDES.tools (development version)
 
+## Behaviour changes
+
+* `randomPolygon()` and `randomStudyArea()`: an `area` (`size` in `randomStudyArea()`) that is not a single positive number is now an error, and so is one too small for a valid polygon at those coordinates (#NNN).
+
 ## Bug fixes
 
-* `randomPolygon()` and `randomStudyArea()` no longer return a polygon whose outline crosses itself (about 1 call in 1000), on which GEOS operations such as `terra::intersect()` failed. Such an outline is drawn again; for the same seed, polygons that were valid are unchanged. An `area` (`size` in `randomStudyArea()`) that is not a single positive number is now an error.
+* `randomPolygon()` and `randomStudyArea()` no longer return a polygon whose outline crosses itself; such an outline is drawn again. For the same seed, a polygon drawn around a point is unchanged if it was valid; around a polygon, some seeds can give a different one (#NNN).
+
+* `randomStudyArea()` with `seed` puts back the caller's random-number stream also when it stops with an error (#NNN).
 
 # SpaDES.tools 2.3.0
 

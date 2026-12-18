@@ -26,3 +26,13 @@ test_that("randomStudyArea does not disturb the caller's RNG stream", {
   invisible(randomStudyArea(seed = 999))
   expect_identical(.Random.seed, before)
 })
+
+test_that("randomStudyArea puts back the caller's RNG stream when it stops with an error", {
+  testInit("terra")
+
+  set.seed(42)
+  expected <- runif(1)
+  set.seed(42)
+  expect_error(randomStudyArea(size = 0, seed = 1), "single positive number")
+  expect_identical(runif(1), expected)
+})
