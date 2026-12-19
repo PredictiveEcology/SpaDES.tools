@@ -230,6 +230,9 @@ rndmPolygonSpatVector <- function(x, hectares, area) {
     if (missing(area))
       area <- hectares * 1e4
   }
+  ## checked before any random draw: no valid polygon can be drawn otherwise
+  if (!is.numeric(area) || length(area) != 1L || !is.finite(area) || area <= 0)
+    stop("the area must be a single positive number")
 
   if (geomtype(x) == "polygons") {
     need <- TRUE
@@ -320,13 +323,28 @@ rndmPolygonSf <- function(x, hectares, area) {
   yAdd <- round(runif(1, radius * 0.8, radius * 1.2))
   nPoints <- 20
   betaPar <- 0.6
-  X <- c(jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX)),
-         jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX, decreasing = TRUE)))
-  Y <- c(jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (maxY - meanY) + meanY)),
-         jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxY - minY) + minY, decreasing = TRUE)),
-         jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (meanY - minY) + minY)))
+  ## jitter() can make the outline cross itself, in about 1 draw in 1000: it can swap two
+  ## neighbouring vertices, or, at the left end where the outline starts and ends, move
+  ## the last vertex above the first. GEOS operations (e.g., terra::intersect()) fail on
+  ## such a polygon, so draw again until it is valid; a valid first draw is kept as is.
+  ## With no centre (spatSample() can return no point) every outline is empty: return it
+  ## after one draw, as before, so that with polygon input the caller draws a new point.
+  tries <- 0L
+  repeat {
+    X <- c(jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX)),
+           jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxX - minX) + minX, decreasing = TRUE)))
+    Y <- c(jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (maxY - meanY) + meanY)),
+           jitter(sort(rbeta(nPoints, betaPar, betaPar) * (maxY - minY) + minY, decreasing = TRUE)),
+           jitter(sort(rbeta(nPoints / 2, betaPar, betaPar) * (meanY - minY) + minY)))
 
-  outPolygon <- vect(cbind(X + xAdd, Y + yAdd), type = "polygons")
+    outPolygon <- vect(cbind(X + xAdd, Y + yAdd), type = "polygons")
+    if (isTRUE(terra::is.valid(outPolygon)) || !is.finite(meanX + meanY))
+      break
+    tries <- tries + 1L
+    if (tries == 100L)
+      stop("could not draw a valid polygon in 100 tries; ",
+           "the area may be too small for the coordinates")
+  }
   crs(outPolygon) <- crs(x)
 
   if (exists("origCRS", inherits = FALSE))  {

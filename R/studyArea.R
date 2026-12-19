@@ -29,14 +29,15 @@ randomStudyArea <- function(center = NULL, size = 1e4, seed = NULL) {
   if (!exists(".Random.seed", envir = .GlobalEnv)) set.seed(NULL)
   prevSeed <- get(".Random.seed", envir = .GlobalEnv)
 
-  if (!is.null(seed))
-    set.seed(seed)
-  studyArea <- randomPolygon(x = center, area = size)
-  if (!is.null(seed))
+  if (!is.null(seed)) {
     ## restore the stream, not a new one: set.seed() takes a scalar seed, so
     ## set.seed(prevSeed) silently reseeded from prevSeed[1] -- the RNG kind
-    ## header word -- rather than putting back the state we saved.
-    assign(".Random.seed", prevSeed, envir = .GlobalEnv)
+    ## header word -- rather than putting back the state we saved. on.exit()
+    ## puts it back also when randomPolygon() stops with an error.
+    on.exit(assign(".Random.seed", prevSeed, envir = .GlobalEnv), add = TRUE)
+    set.seed(seed)
+  }
+  studyArea <- randomPolygon(x = center, area = size)
 
   dfData <- if (is.null(rownames(studyArea))) {
     data.frame("field" = as.character(seq_along(length(studyArea))))
